@@ -20,6 +20,7 @@
 - [Versioning and releases](https://github.com/misaon/nylzo/wiki/Releasing)
 - [Release checklist](https://github.com/misaon/nylzo/wiki/Release-checklist)
 - [Repository governance](https://github.com/misaon/nylzo/wiki/Repository-governance)
+- [Security checks and public reports](https://github.com/misaon/nylzo/wiki/Security-checks)
 - [Name and logo](https://github.com/misaon/nylzo/wiki/Name-and-logo)
 - [Protocol](https://github.com/misaon/nylzo/wiki/Protocol)
 
