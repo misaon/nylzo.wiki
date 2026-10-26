@@ -72,4 +72,4 @@ Sigstore signatures do not imply Apple notarization or a Windows Authenticode pu
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/Verify-a-release.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/Verify-a-release.md).

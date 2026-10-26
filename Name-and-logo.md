@@ -8,4 +8,4 @@ The [official brand assets](https://github.com/misaon/nylzo/tree/main/assets/bra
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/Name-and-logo.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/Name-and-logo.md).

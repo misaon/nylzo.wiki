@@ -103,8 +103,8 @@ nylzo reports --key-file "$HOME/nylzo-report-key" < abuse/2026-10-24.sealed
 
 After review, place approved message IDs in a private file, one per line, and run `nylzo takedown < approved-ids.txt` on the server with the intended `NYLZO_DATA_DIR`. This removes the blob key and blob, leaving the row for cleanup after seven days; it cannot read the message. If any line is not a message ID, the command rejects the whole input. This includes links carrying a secret. It returns a result per ID without logging it to the server log. The recipient sees a deleted message; the sender sees that a recipient or the operator removed it, without an end time.
 
-Use a reporter's optional contact email only for acknowledgement and the moderation decision. Follow the instance's published [terms and privacy policy](https://github.com/misaon/nylzo/blob/main/docs/legal/README.md).
+Use a reporter's optional contact email only for acknowledgement and the moderation decision. Follow the terms and privacy policy published by the instance's operator.
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/operations.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/Operations.md).

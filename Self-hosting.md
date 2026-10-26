@@ -21,7 +21,7 @@ sudo chown 65532:65532 secrets/pepper
 sudo chmod 0400 secrets/pepper
 ```
 
-Run this only for a new deployment; do not overwrite an existing pepper during an upgrade. Keep it outside the database. Losing the pepper makes existing tokens unverifiable and live messages inaccessible. A leaked pepper combined with server data enables additional guessing attacks; see the [protocol](https://github.com/misaon/nylzo/blob/main/spec/protocol.md).
+Run this only for a new deployment; do not overwrite an existing pepper during an upgrade. Keep it outside the database. Losing the pepper makes existing tokens unverifiable and live messages inaccessible. A leaked pepper combined with server data enables additional guessing attacks; see the [protocol](https://github.com/misaon/nylzo/wiki/Protocol).
 
 On your own workstation, create the abuse-reporting key with a verified CLI:
 
@@ -81,4 +81,4 @@ The example's retention policy does not back up message content. Keep configurat
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/Self-hosting.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/Self-hosting.md).

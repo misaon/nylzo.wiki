@@ -8,7 +8,7 @@ Contributions are welcome: bug reports, documentation, tests, accessibility impr
 - Ask questions and discuss ideas in [Discussions](https://github.com/misaon/nylzo/discussions).
 - Report vulnerabilities **privately** through [GitHub Security Advisories](https://github.com/misaon/nylzo/security/advisories/new), following [SECURITY.md](https://github.com/misaon/nylzo/wiki/Security-policy).
 
-Read the [code of conduct](https://github.com/misaon/nylzo/blob/main/CODE_OF_CONDUCT.md). Use English for issues, pull requests, code, and contributor documentation. Use synthetic data in reproductions; never include real message links, keys, passphrases, credentials, or personal data.
+Read the [code of conduct](https://github.com/misaon/nylzo/wiki/Code-of-conduct). Use English for issues, pull requests, code, and contributor documentation. Use synthetic data in reproductions; never include real message links, keys, passphrases, credentials, or personal data.
 
 ## Set up a development environment
 
@@ -29,7 +29,7 @@ The development server listens on `http://localhost:8080`. For hot reload, run `
 
 ## Make and verify a change
 
-The normative protocol is [spec/protocol.md](https://github.com/misaon/nylzo/blob/main/spec/protocol.md); the Go and TypeScript cores must agree on [spec/vectors.json](https://github.com/misaon/nylzo/blob/main/spec/vectors.json). Keep changes focused and use the protocol's terminology. Keep tests next to the code and add meaningful coverage for security properties, protocol behavior, and regressions.
+The normative protocol is [protocol](https://github.com/misaon/nylzo/wiki/Protocol); the Go and TypeScript cores must agree on [spec/vectors.json](https://github.com/misaon/nylzo/blob/main/spec/vectors.json). Keep changes focused and use the protocol's terminology. Keep tests next to the code and add meaningful coverage for security properties, protocol behavior, and regressions.
 
 ```sh
 mise run test
@@ -50,7 +50,7 @@ Do not hand-edit generated protocol vectors or dependency lockfiles. Regenerate 
 
 ## Open a pull request
 
-The [Wiki](https://github.com/misaon/nylzo/wiki) is the documentation entry point. Edit its reviewed source files here, following [Publishing the GitHub Wiki](https://github.com/misaon/nylzo/blob/main/docs/wiki/README.md); the maintainer republishes them after merge.
+The [Wiki](https://github.com/misaon/nylzo/wiki) is the documentation entry point. Edit its reviewed source files here, following [Publishing the GitHub Wiki](https://github.com/misaon/nylzo/wiki/Publishing); the maintainer republishes them after merge.
 
 Use an English Conventional Commit title, such as `feat(cli): add JSON version output`, and a short body explaining the problem, resulting behavior, and validation. Allowed types are `feat`, `fix`, `perf`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `revert`, `style`, and `security`. Add `!` before the colon for a breaking change and explain its migration in the body. The title becomes the squash commit and determines its section in the generated release notes. Link the relevant issue and acceptance criterion when applicable. For documentation changes, check the formatting, examples, and links, then describe what you checked.
 
@@ -66,4 +66,4 @@ By submitting a contribution, you agree that it may be distributed under the rep
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/CONTRIBUTING.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/community/Contributing.md).

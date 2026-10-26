@@ -1,6 +1,6 @@
 # Security model
 
-Nylzo encrypts message content on the sender's device. Its URL fragment carries the decryption secret; browsers do not send that fragment in HTTP requests. The [protocol](https://github.com/misaon/nylzo/blob/main/spec/protocol.md) defines the cryptography and request rules. The [security policy](https://github.com/misaon/nylzo/wiki/Security-policy) explains disclosure and supported versions.
+Nylzo encrypts message content on the sender's device. Its URL fragment carries the decryption secret; browsers do not send that fragment in HTTP requests. The [protocol](https://github.com/misaon/nylzo/wiki/Protocol) defines the cryptography and request rules. The [security policy](https://github.com/misaon/nylzo/wiki/Security-policy) explains disclosure and supported versions.
 
 Nylzo is early software and has not had an independent security audit. Automated checks, a verified Git signature, and build provenance do not certify the product's security.
 
@@ -30,4 +30,4 @@ Report vulnerabilities through [private reporting](https://github.com/misaon/nyl
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/Security-model.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/Security-model.md).

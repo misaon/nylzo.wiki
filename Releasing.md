@@ -86,4 +86,4 @@ Use the commands in [Verify a release](https://github.com/misaon/nylzo/wiki/Veri
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/releasing.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/maintainers/Releasing.md).

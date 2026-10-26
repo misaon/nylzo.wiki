@@ -55,4 +55,4 @@ The maintainer registered a dedicated Ed25519 SSH signing key during release set
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/release-checklist.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/maintainers/Release-checklist.md).

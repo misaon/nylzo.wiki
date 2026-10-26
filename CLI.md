@@ -84,4 +84,4 @@ Exit codes: `0` for success, `1` for an operational error, and `2` for invalid u
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/cli.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/CLI.md).

@@ -32,4 +32,4 @@ See [Development](https://github.com/misaon/nylzo/wiki/Development) for hot relo
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/Getting-started.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/Getting-started.md).

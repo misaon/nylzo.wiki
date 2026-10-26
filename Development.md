@@ -50,4 +50,4 @@ The web app and ESLint use the TypeScript version in [web/package.json](https://
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/Development.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/Development.md).

@@ -21,4 +21,9 @@
 - [Release checklist](https://github.com/misaon/nylzo/wiki/Release-checklist)
 - [Repository governance](https://github.com/misaon/nylzo/wiki/Repository-governance)
 - [Name and logo](https://github.com/misaon/nylzo/wiki/Name-and-logo)
-- [Protocol](https://github.com/misaon/nylzo/blob/main/spec/protocol.md)
+- [Protocol](https://github.com/misaon/nylzo/wiki/Protocol)
+
+- [Brand assets](https://github.com/misaon/nylzo/wiki/Brand-assets)
+- [Publishing documentation](https://github.com/misaon/nylzo/wiki/Publishing)
+- [Code of conduct](https://github.com/misaon/nylzo/wiki/Code-of-conduct)
+- [Fonts](https://github.com/misaon/nylzo/wiki/Fonts)

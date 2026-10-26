@@ -34,7 +34,7 @@ At setup, `misaon` was the only collaborator, with no deploy keys, webhooks, Act
 
 ## Wiki documentation
 
-The public [Wiki](https://github.com/misaon/nylzo/wiki) presents the user and operations guides. Its sources stay in the main repository for review; [Publishing the GitHub Wiki](https://github.com/misaon/nylzo/blob/main/docs/wiki/README.md) describes rendering and publication. Keep editing restricted to collaborators, GitHub's default for a newly enabled Wiki. Wiki commits are outside the main branch's pull-request rules. Maintainers review source PRs, then publish the merged source. No privileged publication workflow or extra publishing credential is configured.
+The public [Wiki](https://github.com/misaon/nylzo/wiki) presents the user and operations guides. Its sources stay in the main repository for review; [Publishing the GitHub Wiki](https://github.com/misaon/nylzo/wiki/Publishing) describes rendering and publication. Keep editing restricted to collaborators, GitHub's default for a newly enabled Wiki. Wiki commits are outside the main branch's pull-request rules. Maintainers review source PRs, then publish the merged source. No privileged publication workflow or extra publishing credential is configured.
 
 ## Account-owner prerequisites
 
@@ -80,4 +80,4 @@ These decisions apply to the inspected code, not to future uses of the same func
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/github-governance.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/maintainers/Repository-governance.md).

@@ -8,7 +8,7 @@ Include:
 
 - the component (protocol, Go core, TypeScript core, server, CLI, web client, Compose example or release pipeline) and the version or commit;
 - the steps or a proof of concept that reproduces it;
-- what an attacker gains and from which position, for example a network observer, someone holding the link, or a copy of the server's data (the threat model is in `docs/designs/nylzo-architecture-research.md`).
+- what an attacker gains and from which position, for example a network observer, someone holding the link, or a copy of the server's data (see the [security model](https://github.com/misaon/nylzo/wiki/Security-model)).
 
 Do not send real message links, passphrases or other people's data. A link made on a local test server is enough.
 
@@ -16,9 +16,9 @@ To report a message on a public instance that carries fraud, malware or illegal 
 
 ## Scope
 
-In scope: `spec/protocol.md`, both cores and their shared vectors, the server, the `nylzo` CLI, the web client, `deploy/compose` and the release pipeline (signatures, provenance, reproducible builds).
+In scope: [the protocol](https://github.com/misaon/nylzo/wiki/Protocol), both cores and their shared vectors, the server, the `nylzo` CLI, the web client, `deploy/compose` and the release pipeline (signatures, provenance, reproducible builds).
 
-Some limits are known and documented in `spec/protocol.md` §13, so a report of them alone is not a vulnerability:
+Some limits are known and documented in [the protocol](https://github.com/misaon/nylzo/wiki/Protocol) §13, so a report of them alone is not a vulnerability:
 
 - Whoever controls the running server or its hosting can send a modified web client and read the messages created or opened in it. The CLI from a signed release protects against this. `nylzo verify-client` detects modified files served to that check. A hostile server can recognize the command and send browsers different JavaScript.
 - Anyone who has the link can delete the message, also when a passphrase protects it, and can lock readers out with wrong passphrases.
@@ -41,7 +41,7 @@ Test only systems and data you own or have explicit permission to test. Prefer a
 
 ## Official sources and artifact verification
 
-The canonical source is [misaon/nylzo](https://github.com/misaon/nylzo). Download releases only from its [Releases page](https://github.com/misaon/nylzo/releases) and container images from `ghcr.io/misaon/nylzo`. A checksum alone does not establish authenticity: verify its Sigstore signature and the artifact's provenance against this repository and the exact release tag. Instructions are in [deploy/compose/README.md](https://github.com/misaon/nylzo/blob/main/deploy/compose/README.md) and the [release checklist](https://github.com/misaon/nylzo/wiki/Release-checklist).
+The canonical source is [misaon/nylzo](https://github.com/misaon/nylzo). Download releases only from its [Releases page](https://github.com/misaon/nylzo/releases) and container images from `ghcr.io/misaon/nylzo`. A checksum alone does not establish authenticity: verify its Sigstore signature and the artifact's provenance against this repository and the exact release tag. Use [Verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release) and the [release checklist](https://github.com/misaon/nylzo/wiki/Release-checklist).
 
 ## Fixes and releases
 
@@ -49,4 +49,4 @@ Fixes go into the next release. There are no maintained older branches, so updat
 
 ---
 
-[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/SECURITY.md).
+[Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/community/Security-policy.md).
