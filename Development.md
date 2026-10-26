@@ -48,6 +48,10 @@ The Go generator and TypeScript implementation must agree with the committed vec
 
 The web app and ESLint use the TypeScript version in [web/package.json](https://github.com/misaon/nylzo/blob/main/web/package.json) for tool compatibility; the core and browser tests pin theirs separately. Use the checked-in package manager and lockfile rather than updating tools implicitly.
 
+## Section links
+
+Home-page section links use English fragments in both languages, such as `#create`, `#how-it-works`, and `#security`. Earlier Czech fragments remain as invisible anchors so shared links keep working, including before JavaScript loads. Message-link fragments keep their protocol-defined format.
+
 ---
 
 [Edit this page through a pull request](https://github.com/misaon/nylzo/blob/main/docs/wiki/guides/Development.md).
