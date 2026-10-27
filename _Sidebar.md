@@ -5,6 +5,7 @@
 - [Verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release)
 - [CLI guide](https://github.com/misaon/nylzo/wiki/CLI)
 - [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting)
+- [Hetzner and Flatcar](https://github.com/misaon/nylzo/wiki/Hetzner-Flatcar)
 - [Operations](https://github.com/misaon/nylzo/wiki/Operations)
 
 **Understand and contribute**

@@ -1,5 +1,7 @@
 # Self-hosting
 
+Deployment profiles live under [`deploy/`](https://github.com/misaon/nylzo/tree/main/deploy). The Compose example below is the existing runtime reference. The [Hetzner/Flatcar profile](https://github.com/misaon/nylzo/wiki/Hetzner-Flatcar) adds OpenTofu provisioning, verified updates, and optional Cloudflare DNS-only/DNSSEC; it remains experimental until real-cloud acceptance is complete.
+
 The [Compose example](https://github.com/misaon/nylzo/tree/main/deploy/compose) runs Nylzo behind Caddy with TLS. Use a Linux server with Docker Engine, Docker Compose v2, a domain pointing to the server, and ports 80/tcp, 443/tcp, and 443/udp open.
 
 The TLS endpoint sees ciphertext, request signatures, and leases, and can replace the web client. Terminate TLS on infrastructure you trust with the server itself. Read the [security model](https://github.com/misaon/nylzo/wiki/Security-model) and [operations guide](https://github.com/misaon/nylzo/wiki/Operations) before deployment.
