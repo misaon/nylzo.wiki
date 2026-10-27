@@ -21,6 +21,9 @@
 - [Release checklist](https://github.com/misaon/nylzo/wiki/Release-checklist)
 - [Repository governance](https://github.com/misaon/nylzo/wiki/Repository-governance)
 - [Security checks and public reports](https://github.com/misaon/nylzo/wiki/Security-checks)
+- [Automatic security updates](https://github.com/misaon/nylzo/wiki/Security-updates)
+- [Security assessment and threat model](https://github.com/misaon/nylzo/wiki/Security-assessment)
+- [Security control policies](https://github.com/misaon/nylzo/wiki/Security-controls)
 - [Name and logo](https://github.com/misaon/nylzo/wiki/Name-and-logo)
 - [Protocol](https://github.com/misaon/nylzo/wiki/Protocol)
 
