@@ -24,6 +24,7 @@
 - [Security checks and public reports](https://github.com/misaon/nylzo/wiki/Security-checks)
 - [Automatic security updates](https://github.com/misaon/nylzo/wiki/Security-updates)
 - [Security assessment and threat model](https://github.com/misaon/nylzo/wiki/Security-assessment)
+- [Deployment security review](https://github.com/misaon/nylzo/wiki/Deployment-security-review)
 - [Security control policies](https://github.com/misaon/nylzo/wiki/Security-controls)
 - [Name and logo](https://github.com/misaon/nylzo/wiki/Name-and-logo)
 - [Protocol](https://github.com/misaon/nylzo/wiki/Protocol)
