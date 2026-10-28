@@ -6,6 +6,7 @@
 - [CLI guide](https://github.com/misaon/nylzo/wiki/CLI)
 - [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting)
 - [Hetzner and Flatcar](https://github.com/misaon/nylzo/wiki/Hetzner-Flatcar)
+- [Host monitoring](https://github.com/misaon/nylzo/wiki/Host-monitoring)
 - [Operations](https://github.com/misaon/nylzo/wiki/Operations)
 
 **Understand and contribute**
