@@ -1,6 +1,6 @@
 # Hetzner Cloud with Flatcar
 
-**Experimental deployment profile.** Real Hetzner provisioning, TLS, a signed application update, isolation checks, and reboot persistence passed private acceptance on 28 October 2026. Public DNSSEC, external alert delivery, operator recovery, and an actual Flatcar A/B OS update remain outstanding. See the [deployment security review](https://github.com/misaon/nylzo/wiki/Deployment-security-review). No cloud resources are created by CI.
+**Experimental deployment profile.** Real Hetzner provisioning, TLS, a signed application update, isolation checks, and reboot persistence passed private acceptance on 28 October 2026. External alert delivery, operator recovery, and an actual Flatcar A/B OS update remain outstanding. See the [deployment security review](https://github.com/misaon/nylzo/wiki/Deployment-security-review). No cloud resources are created by CI.
 
 The [profile](https://github.com/misaon/nylzo/tree/main/deploy/hetzner-flatcar) uses OpenTofu for infrastructure, Flatcar Stable for automatic OS updates, Docker with user namespace remapping for Nylzo, and Caddy for HTTPS. An optional Cloudflare stack manages DNS without proxying traffic and enables DNSSEC. Other DNS providers can be used independently.
 
@@ -8,28 +8,28 @@ This is a single-server deployment with brief restart windows, not a highly avai
 
 ## Before provisioning
 
-Create a dedicated Hetzner Cloud project and a read/write API token scoped to that project. Enable strong MFA on the hosting, DNS, registrar, and GitHub accounts. Choose an administrator IP or VPN exit range: IPv4 /24 or narrower, IPv6 /64 or narrower. SSH will be reachable only from these ranges and will require an Ed25519 key; root and password logins are disabled.
-
-Install [mise](https://mise.jdx.dev/getting-started.html), clone a reviewed Nylzo revision, and use a [verified Nylzo CLI](https://github.com/misaon/nylzo/wiki/Verify-a-release). Run from the repository root:
+- Create a dedicated Hetzner Cloud project. Hetzner tokens have no expiry, IP filter or narrower scope, and a Read & Write token is root on the server. Create one for a plan/apply session and delete it afterwards, or keep it in a password manager and pass it only to that command, for example `HCLOUD_TOKEN="$(op read op://nylzo/hetzner/token)" mise run deploy plan server …`. `HCLOUD_TOKEN_FILE` still works for a private `0600` file.
+- Enable the strongest 2FA each provider offers on the hosting, DNS, registrar, and GitHub accounts, and keep recovery codes offline.
+- Choose administrator networks: IPv4 /24 or narrower, IPv6 /64 or narrower. A single /32 or /128, or a WireGuard exit you control, is better than a shared VPN range.
+- Create a hardware-backed SSH key. A Mac with Touch ID needs no extra device: `sc_auth create-ctk-identity -l nylzo-admin -k p-256-ne -t bio` creates a key that never leaves the Secure Enclave, and `ssh-keygen -w /usr/lib/ssh-keychain.dylib -K -N ""` writes its `sk-ecdsa-sha2-nistp256@openssh.com` key files. A FIDO2 security key works too: `ssh-keygen -t ed25519-sk -O verify-required -O resident`. Provisioning a server requires one of them and writes `HARDWARE_KEYS_ONLY=true` to its `/etc/nylzo/host.env`, so the server accepts only these two types. sshd requires user presence on every login (`PubkeyAuthOptions touch-required`). Apple's provider reports presence but not user verification, so the server cannot tell a Touch ID key from one created with `-t none`, which signs without asking; create it with `-t bio` and check for `bio` in the Prot column of `sc_auth list-ctk-identities`. A security key can also demand its PIN with the `verify-required` option on its `authorized_keys` line.
+- Install [mise](https://mise.jdx.dev/getting-started.html) and [age](https://github.com/FiloSottile/age), clone a reviewed Nylzo revision, and use a [verified Nylzo CLI](https://github.com/misaon/nylzo/wiki/Verify-a-release).
 
 ```sh
 umask 077
 mkdir -p .deploy
-mise run deploy init "$HOME/.ssh/nylzo_admin.pub" .deploy/production
+mise run deploy init "$HOME/.ssh/id_ed25519_sk.pub" .deploy/production
 ```
 
-The destination must not already exist. `NYLZO_CLI` can point to the verified CLI if it is not on `PATH`. Initialization creates a reporting key pair, a random state-encryption key, and `site.json`. Back up the private operator directory securely, away from the server. Losing the encryption key makes the OpenTofu state unreadable; losing the reporting key makes sealed abuse reports unreadable.
+Initialization creates the reporting key pair, a random state-encryption key and `site.json`. It encrypts the reporting private key into `report-key.age`, with a passphrase by default or to `NYLZO_REPORT_KEY_RECIPIENT`, for example a recipient from age-plugin-yubikey. The plaintext key exists only for that step. Read reports with `nylzo reports --key-file <(age --decrypt report-key.age) < report.sealed`. Back up the operator directory away from the server; losing the state key makes OpenTofu state unreadable, and losing the reporting key makes sealed reports unreadable.
 
-Edit `.deploy/production/site.json`. Replace the example domain, administrator networks, operator, and contact. For nylzo.com, use `domain` and `dnsZone` equal to `nylzo.com`. Keep the generated public reporting key. Select a currently available server type and matching architecture (`cx`/`cpx`/`ccx`: amd64; `cax`: arm64). The defaults target a small server with at least 2 vCPUs, 4 GiB RAM, and 40 GB disk. Availability and prices must be checked with Hetzner; no particular plan is guaranteed to remain the cheapest.
+Edit `site.json`:
 
-Save the Hetzner token in a private file, outside the checkout, using your editor. Do not put it in `site.json`, a command argument, or a GitHub secret for this deployment:
-
-```sh
-export HCLOUD_TOKEN_FILE="$HOME/.config/nylzo/hetzner-token"
-chmod 0600 "$HCLOUD_TOKEN_FILE"
-```
-
-The file must belong to your account and must not be a symlink. The operator also accepts `HCLOUD_TOKEN` from an existing local secret manager. Tokens are passed only to the local provider/API process, never to the VPS.
+- Replace the example domain, administrator networks, operator and contact. The contact is empty, one email address or one `https://` address without a fragment; every page allows a link to exactly that address and nothing else.
+- Set `initialRelease` to the latest release. Planning checks with cosign that the release workflow signed its `checksums.txt` at that tag, and that it lists the `nylzo-caddy_*` archive for your architecture and `nylzo-host_X.Y.Z.tar`.
+- For nylzo.com, set `domain` and `dnsZone` to `nylzo.com`. An apex domain also gets a `www` redirect.
+- Set `hosting` to where the server runs, for example `Hetzner Cloud, Helsinki, Finland (EU)` for `location` `hel1`. The transparency page shows it under Operator; the page itself names no location, because it runs on every instance.
+- Optional: `heartbeatUrl` (see [host monitoring](https://github.com/misaon/nylzo/wiki/Host-monitoring)), `tang` (see [encrypted data volume](#encrypted-data-volume)) and `acmeAccountUri` (see [DNS](#cloudflare-dns-without-proxying)).
+- Pick a server type and matching architecture (`cx`/`cpx`/`ccx`: amd64; `cax`: arm64), with at least 2 vCPUs, 4 GiB RAM and 40 GB disk.
 
 ## Build the image and server
 
@@ -40,97 +40,215 @@ mise run deploy plan server .deploy/production/site.json
 mise run deploy apply server .deploy/production/site.json
 ```
 
-Read each plan before applying it. Applying accepts only the saved plan, unchanged infrastructure and inputs, and a plan less than one hour old. OpenTofu state and plan encryption are enforced. Provider versions and checksums are committed for Linux and macOS on both architectures. Private working files stay under the ignored operator directory.
+Read each plan before applying it. Applying accepts only the saved plan, unchanged infrastructure and inputs, and a plan less than one hour old. OpenTofu state and plan encryption are enforced.
 
-The image factory starts a disposable Ubuntu server behind a firewall with no inbound rules. Boot downloads use its disk rather than the small `/run` memory filesystem. It verifies Flatcar's signed PXE kernel and RAM filesystem, boots them with `kexec`, and verifies the signed Hetzner disk image before writing it to the only unmounted disk. It powers off without booting the installed disk. The operator snapshots this clean image and destroys the builder in a `finally` block. A failed local process can interrupt that cleanup: inspect the project and remove any leftover builder after checking its identity. Snapshots incur storage charges until removed.
+The image factory starts a disposable Ubuntu server behind a firewall with no inbound rules, verifies Flatcar's signed PXE kernel, RAM filesystem and Hetzner disk image, writes the image and powers off. The operator snapshots it and destroys the builder. The snapshot holds no messages, pepper, keys or credentials.
 
-The production stack starts a separate server from that snapshot with the final Ignition configuration. OpenTofu prevents routine server deletion/rebuild. There are no messages, pepper, reporting private key, or cloud credentials in the snapshot. Ignition is consumed on first boot; OpenTofu ignores later `user_data` changes so a template edit cannot schedule replacement of a live message store. Review and apply later host-configuration changes explicitly over the administrator connection, or provision a replacement with a deliberate state-migration procedure.
+The server's Ignition holds only site settings, the SSH key, a few early security files, and the address and SHA-256 of the initial release's host bundle. Ignition downloads the bundle and checks that hash before first boot; `nylzo-host.service` then installs it before the network and SSH start. OpenTofu ignores later `user_data` changes, so a template edit cannot replace a live message store. Later host changes arrive through signed releases.
 
-Keep `publicAccess: false` during acceptance. HTTPS is then reachable only from the administrator networks. Port 80 remains public for ACME HTTP challenges and redirects; it does not expose the application API. After completing the checks below, set `publicAccess: true` and review/apply a new server plan to open HTTPS to visitors. This changes the firewall without replacing the server.
+Keep `publicAccess: false` during acceptance: HTTPS then answers only the administrator networks, while port 80 stays public for ACME HTTP-01 and redirects. When you open the service, set `publicAccess: true`, apply a new server plan, and change `PUBLIC_ACCESS=true` in `/etc/nylzo/host.env` on the server followed by `sudo systemctl restart nylzo-firewall`. Both firewalls must agree. Do the same for a change of administrator networks (`ADMINISTRATOR_NETWORKS`, comma-separated).
+
+## Deploy from GitHub Actions
+
+After the first provisioning from the laptop, `infrastructure.yml` plans and applies every stack from `main`, so infrastructure changes need no laptop and no SSH:
+
+- A push to `main` that changes an OpenTofu stack, the toolchain or the deploy tool plans the server stack, then the DNS stack, in the `infrastructure-plan` environment, and applies a plan with changes in the `infrastructure` environment. Apply checks that the inputs still hash to the reviewed plan, which expires after an hour. A server apply stops while the [kill switch](https://github.com/misaon/nylzo/wiki/Host-monitoring#production-watch) holds the firewall, until a dispatch with `-f restore=true`.
+- A daily run only plans; a stack whose plan has changes fails as drift.
+- When a push pins a Flatcar version without a verified image, the workflow builds the image first; `gh workflow run infrastructure.yml -f stack=image` builds one by hand. A running server keeps its image and Ignition, because Flatcar updates itself in place, so neither change rebuilds it.
+- State lives in an S3-compatible bucket, one object per stack, encrypted by OpenTofu with the state passphrase before it leaves the runner.
+
+One-time setup, in this order:
+
+1. Create a private bucket and an access key for it. The state lock (`use_lockfile`) needs conditional writes. [Cloudflare R2](https://developers.cloudflare.com/r2/api/s3/api/) evaluates them atomically and its [free tier](https://developers.cloudflare.com/r2/pricing/) covers the state; create the bucket in the `eu` jurisdiction, give an Object Read & Write API token access to it only, and use region `auto` with the endpoint `https://ACCOUNT_ID.eu.r2.cloudflarestorage.com`. Hetzner Object Storage costs a monthly base price and [does not support conditional writes on versioned buckets](https://docs.hetzner.com/storage/object-storage/supported-actions/), so leave versioning off there.
+2. Move the state of each stack there from the laptop: set `NYLZO_STATE_BUCKET`, `NYLZO_STATE_ENDPOINT`, `NYLZO_STATE_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, run `mise run deploy migrate server .deploy/production/site.json`, which copies the existing state into the bucket, then do the same for `dns`. `mise run deploy plan` must then show no changes for either stack.
+3. Create the environments `infrastructure-plan` and `infrastructure`, both limited to the `main` branch. Store in both `NYLZO_SITE_JSON` (the contents of `site.json`, whose `administratorPublicKey` must be the hardware-backed key, or the server stack does not plan), `NYLZO_STATE_PASSPHRASE` (the contents of `state-encryption.key`), `NYLZO_STATE_ENDPOINT`, `NYLZO_STATE_ACCESS_KEY` and `NYLZO_STATE_SECRET_KEY` (the R2 endpoint names your Cloudflare account, which public logs must not print); store a Hetzner Read token and a Cloudflare DNS Read token as `HCLOUD_TOKEN` and `CLOUDFLARE_API_TOKEN` in `infrastructure-plan`, and Read & Write tokens in `infrastructure`. Add yourself as required reviewer of `infrastructure` if you want to approve each apply.
+4. Set the repository variables `NYLZO_STATE_BUCKET`, `NYLZO_STATE_REGION` and finally `NYLZO_INFRASTRUCTURE_ENABLED=true`.
+5. Run `gh workflow run infrastructure.yml` with `-f stack=image`, then `server`, then `dns`. The first builds the image of the pinned Flatcar; the server and DNS plans must show no changes.
+
+The site file stays out of the repository because it names your administrator networks. Changes to host settings that live in Ignition (`host.env`, the heartbeat URL, the monitor certificate) still need the host steps below until the server moves to a replaceable design; [the infrastructure roadmap](https://github.com/misaon/nylzo/wiki/Infrastructure-roadmap) describes that migration.
 
 ## Cloudflare DNS without proxying
 
-Create a Cloudflare account and a zone for the domain. Copy all required existing DNS records, including mail and verification records, before changing nameservers. Keep the registrar at Forpsi or your current registrar.
+Create the zone, copy existing records, and keep the registrar. The registrar of record for nylzo.com is Tucows, reached through a reseller.
 
-Use zone read/write and DNS write permissions, restricted to the intended zone. DNS write also covers DNSSEC and zone DNS settings. Creating a zone through OpenTofu needs a token allowed to create it in the intended account; narrow it to the zone after setup. Set `cloudflareAccountId` and `dnsZone` in `site.json`, then save the token in a separate private file:
+Give the token Zone read, DNS edit and SSL and Certificates edit for this zone only, a short TTL and a client IP filter for your address ([Cloudflare: restrict tokens](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)). Pass it the same way, as `CLOUDFLARE_API_TOKEN` from a password manager or `CLOUDFLARE_API_TOKEN_FILE`.
 
 ```sh
-export CLOUDFLARE_API_TOKEN_FILE="$HOME/.config/nylzo/cloudflare-token"
-chmod 0600 "$CLOUDFLARE_API_TOKEN_FILE"
 mise run deploy plan dns .deploy/production/site.json
 mise run deploy apply dns .deploy/production/site.json
 mise run deploy outputs dns .deploy/production/site.json
 ```
 
-The operator imports a matching existing zone and its instance A, AAAA, and certificate-authority records. Ambiguous records stop the operation. Other records are not managed by this stack. The stack sets unproxied A/AAAA records, permits Let's Encrypt certificates, forbids wildcard certificate issuance, and enables zone signing. Set any existing CNAME records that point to the instance to DNS only as well. The Free plan supports this record-level setting; the account-wide custom DNS-only mode is unavailable on some accounts and is not required.
+The stack manages:
 
-If the domain already has a DS record, complete the signed-zone migration procedure before changing its delegation; an incompatible DS breaks resolution. For a previously unsigned domain, delegate to the printed Cloudflare nameservers, wait for activation, then publish the printed DS record at the registrar and verify the complete DNSSEC chain. OpenTofu cannot automate registrar changes without a supported, separately authorized registrar API. Enabling signing at Cloudflare alone does not complete DNSSEC.
+- Unproxied A and AAAA records, and DNSSEC signing.
+- Universal SSL off. With Universal SSL on, Cloudflare orders its own wildcard certificates and adds CAA records for five CAs that the API does not show. After applying, check with `dig CAA nylzo.com +dnssec` that only the two records below remain; if Cloudflare keeps hidden records, move the zone to a DNS-only provider.
+- CAA `issue "letsencrypt.org; validationmethods=http-01; accounturi=…"` and `issuewild ";"`. Caddy uses only HTTP-01. The account URL exists after Caddy's first certificate: read it on the server with `sudo jq -r .location /var/lib/caddy/caddy/acme/acme-v02.api.letsencrypt.org-directory/users/*/*.json`, set `acmeAccountUri`, and apply again.
+- A null MX, `v=spf1 -all` and `_dmarc` `p=reject; sp=reject`, because the domain sends no mail.
+- A `www` CNAME for an apex domain, which Caddy redirects to the apex so HSTS preload can pass.
 
-Caddy obtains its certificate directly from Let's Encrypt. The DNS token is never installed on the server. Cloudflare handles DNS queries; HTTPS connections go directly to Hetzner.
+The operator imports matching existing records and stops on ambiguous ones. If the domain already has a DS record, complete the signed-zone migration first. Otherwise delegate to the printed nameservers, publish the printed DS at the registrar and verify the chain.
 
-## Runtime and updates
+At the registrar, turn on the transfer, update and delete locks, ask for the `.com` registry lock, renew for several years with auto-renew, and secure the account with strong 2FA. The domain monitor below checks the locks and expiry.
 
-Only ports 80/tcp, 443/tcp, 443/udp, ICMP, and allowlisted SSH are accepted by the cloud firewall. Caddy is an unprivileged host service with only the capability needed to bind public ports. Nylzo listens on a private internal bridge address with no published backend port, with a read-only container filesystem, no Linux capabilities, no new privileges, explicit CPU/memory/process limits, and a separate user namespace. Its internal bridge has no Internet route; host firewall rules reject new connections from that bridge. Caddy preserves client addresses and Nylzo trusts only the bridge gateway.
+## Runtime
 
-SELinux must run in enforcing mode. Data and pepper mounts receive a private container label; even a second container with the same Unix ownership must be denied access to the running instance's pepper. The profile uses ext4 for writable application data. Caddy and the Docker client have separate systemd sandboxes. SSH rejects RSA/SHA-1 signatures while retaining the vendor's modern key-exchange defaults.
+- The cloud firewall admits 80/tcp, 443/tcp and 443/udp, ICMP, SSH from the administrator networks, and 8443/tcp when host monitoring is on. An nftables policy on the host admits exactly the same with input policy drop, so a detached or edited cloud firewall exposes nothing new. An iptables `connlimit` rule allows each IPv4 address and IPv6 /64 at most 64 TCP connections to the web ports; Flatcar's kernel has no nftables connection counting. New connections from the container bridge are rejected over IPv4 and IPv6.
+- Hetzner assigns IPv6 statically and announces it neither by DHCPv6 nor by router advertisements, so `nylzo-ipv6.service` reads the address and gateway from the metadata service at boot, and right away when a release installs it on a running host, adds them to the interface and writes a networkd drop-in that keeps them when the link is reconfigured. Without it the AAAA record points to an address the server never answers. The Google OS Login cache timer that Flatcar ships is masked, because Hetzner has no OS Login and it logged an error every six hours.
+- Caddy accepts only TLS 1.3 with X25519MLKEM768. Every target in `web/.browserslistrc` supports it (Chrome and Edge 131+, Firefox 132+, Firefox for Android 145+, Safari and iOS 26+), as do the CLI (Go 1.24+) and Node 26. Older clients cannot connect, among them Safari and iOS before 26, Firefox ESR 128, curl on Ubuntu 24.04, and many link-preview bots and uptime monitors ([transport](https://github.com/misaon/nylzo/wiki/Security-model#transport)). HTTP/3 0-RTT is off, so every request comes from a validated client address. Caddy removes client-sent `X-Real-IP`, `Forwarded` and similar headers and sets `X-Forwarded-For` itself; Nylzo trusts only the bridge gateway.
+- Caddy requests Let's Encrypt `shortlived` certificates (160 hours) and renews them with ACME Renewal Info. A stolen TLS key stays valid for days, not months. A Let's Encrypt outage of about two days triggers the certificate alert; one of about a week stops HTTPS.
+- Caddy limits headers to 16 KB, bodies to 6 MiB, and sets `read_header 10s`, `read_body 6m`, `read_body_idle 20s`, `write 6m` and `idle 2m`. Its own error pages carry CSP, `nosniff`, HSTS and `no-store`.
+- SSH key exchange is `mlkem768x25519-sha256` or `sntrup761x25519-sha512`, the latter also under its older name `sntrup761x25519-sha512@openssh.com`, so OpenSSH 8.9 and newer connect with default settings. The server offers no classical key exchange, so a client that prefers ECDH, such as the macOS 27 client, still negotiates ML-KEM. The host key is Ed25519, with AEAD ciphers and ETM MACs. sshd accepts `sk-ssh-ed25519@openssh.com` and `sk-ecdsa-sha2-nistp256@openssh.com` keys, and plain `ssh-ed25519` keys too unless `HARDWARE_KEYS_ONLY=true`.
+- Caddy, the updater, the clock check, the heartbeat, the firewall and the Docker client each run in a systemd sandbox with a system-call filter, no user namespaces, no core dumps and no metadata-service access. Core dumps are not stored anywhere (`Storage=none`, `fs.suid_dumpable=0`).
+- `90-nylzo.conf` disables kexec, io_uring, SysRq and line-discipline autoloading, hides kernel pointers and logs, and rejects redirects and source routing. Host policy checks the effective values on every boot.
+- Flatcar has no NTS client: systemd-timesyncd lacks NTS and the image ships no chrony. Every 15 minutes the host compares its clock with the TLS-authenticated `Date` of GitHub, Sigstore and Let's Encrypt. If two of three disagree by more than a minute, the host reports `clock: false`, so an NTP attacker can shift message expiry by about a minute without an alert.
+- Docker **29.9.2**, containerd **2.4.2**, and runc **1.5.2** come from a versioned, SHA-256-pinned `flatcar/sysext-bakery` image. Flatcar calls these images [community supported](https://www.flatcar.org/docs/latest/sys-ext/); they are outside Flatcar's official extension CI. Our VM acceptance checks retain SELinux, user namespaces, seccomp, the firewall, classic `overlay2`, and reboot persistence. The signed Nylzo host bundle approves the image digest; this is not an upstream Sigstore attestation. The OEM extension stays enabled. Runtime updates require a reviewed Nylzo release and a controlled reboot; OS updates do not refresh this pinned image. Host readiness rejects runtime components older than the release's approved baseline. Never use `docker cp` into the running application.
+- The epoch seed lives in `/run/nylzo-epoch`, a directory on the host's tmpfs that `nylzo.service` creates for the container's user before each start, so no disk image, provider snapshot or backup contains it. A host reboot, including Flatcar's automatic one, therefore ends every live message: its next open answers that it was deleted. Restarting the container and installing a new release keep live messages. Host policy refuses active swap, so tmpfs pages of the seed never reach a disk ([Expiry keys](https://github.com/misaon/nylzo/wiki/Operations#expiry-keys)).
+- The container has no memory-lock limit (`--ulimit memlock=-1:-1`, and `LimitMEMLOCK=infinity` for containerd so the user-namespaced container may raise it), so Nylzo can lock its memory and keep secrets out of swap. The 1 GiB memory limit still caps what it uses. Locked pages are never returned to the system, so the container keeps its highest use; `GOMEMLIMIT=512MiB` makes the Go collector work harder well before that, and leaves the other half for SQLite, which allocates outside Go's limit, thread stacks and the page cache. The container may run 1024 processes and threads, so blocking file I/O of many concurrent streams cannot exhaust its threads, and runs one proof-of-work verifier on its 1.5 CPUs (`NYLZO_POW_CONCURRENCY=1`).
 
-Containerd retains Flatcar's vendor configuration and disables the unused CRI and transfer plugins. This profile runs Docker, not a Kubernetes node. Images come from the verified Nylzo release repository. Host readiness checks reject re-enabled interfaces, missing Docker isolation, an inactive traffic ceiling, or weakened kernel settings before an OS boot is accepted.
+SELinux runs enforcing, the pepper and data mounts get a private container label, and containerd's unused CRI and transfer plugins stay disabled. The public interface has a shared 40 Mbit/s ceiling: 13.4 TB in 31 days, below the 20 TB allowance of the reviewed plans. Under the ceiling `fq_codel` queues each flow apart, so one bulk download does not delay the packets of every other connection; Flatcar's kernel has no `sch_cake`.
 
-The kernel policy is installed as `90-nylzo.conf`, after Flatcar's `65-baselayout.conf`. It limits kernel information disclosure, rejects network redirects and source routing, and enables loose reverse-path validation without disabling IPv6 router discovery. Acceptance checks read the effective values on both boots; the presence of a configuration file is insufficient.
+## Updates
 
-The pepper is generated on first boot and retained across restarts. The reporting private key stays on the operator workstation. Application/proxy access logs are disabled or bounded as described in [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting). At 250 daily creations, seven-day retention needs up to roughly 11 GB of maximum-size messages; reserve additional space for the OS, images, reports, and logs. This profile caps configuration at 500 daily creations and stops new creation below 4 GiB free space.
+With `automaticUpdates: true`, a timer checks every ten minutes.
 
-The public network interface has a shared 40 Mbit/s outbound ceiling for IPv4 and IPv6, including HTTPS, SSH, and host updates. Continuous use for 31 days transfers about 13.4 TB, below the 20 TB allowance of the reviewed EU plans. The ceiling uses preinstalled utilities and must be active before verification tools download or public services start. A systemd-networkd configuration retains it across network reloads and reboots. Verify the allowance for your chosen plan and monitor provider usage: this host policy is not a provider-enforced billing cap and cannot protect against a compromised host.
+- A patch of the installed line installs directly. A newer minor or major installs only when its `vX.Y.0` carries signed `kind: planned` evidence, and then the host goes straight to the newest patch of that line. A host that missed a planned release window, for example v0.1.12 while v0.2.3 is a security patch of planned v0.2.0, therefore still reaches the patched line. If the newest line is not approved, the host takes the newest patch of its own line. Downgrades are refused.
+- The image needs an immutable release, the release workflow's Sigstore identity for that tag, GitHub provenance, and a pinned digest. A probe runs on disposable data without network before persistent state is touched. Then `nylzo store-check` of the candidate reads the live data directory and epoch directory, both mounted read-only, and the updater refuses the candidate before it stops the running release when that build could not open them. Caddy activation waits until these checks pass, so a failed image pull, probe or store check leaves the running frontend unchanged.
+- `nylzo-host_X.Y.Z.tar` holds every script, unit, drop-in and configuration file of this page. The updater verifies it like the Caddy build (signed `checksums.txt`, SHA-256, provenance for the tag), rejects unexpected paths, and stages it under `/opt/nylzo/host/release-vX.Y.Z`. Activation installs each file atomically, reloads systemd, and restarts only what changed: sysctl, journald, the firewall, Caddy after `caddy validate`, timers, and Docker only if its configuration changed. If host policy or Caddy fails afterwards, the previous generation is activated again. Site values stay in `/etc/nylzo/*.env` and `site.json`. Activation copies `NYLZO_CONTACT` from `service.env` into `caddy.env`, so the pages Caddy serves allow the same contact as the transparency page; after changing the contact, re-apply the bundle as below and restart `nylzo.service`. After a change to `host.env`, `heartbeat.url` or `monitor-client.pem`, re-apply the current bundle with `sudo /opt/nylzo/runtime/activate "$(readlink -e /opt/nylzo/host/current)"`.
+- Caddy comes from the release being installed; host tools from its signed `host-tools.json`. Both refuse downgrades and keep the previous verified version.
+- Flatcar's signed Stable updates reboot between 03:00 and 04:00 UTC. The application health gate runs before update-engine confirms a new boot slot.
+- The profile uses update-engine and locksmithd for OS updates and reboots. Host activation masks and stops the unused `systemd-sysupdate-reboot.timer`; it does not disable either Flatcar update service. This avoids scheduling a second reboot mechanism against Flatcar's placeholder sysupdate transfer definition.
 
-With `automaticUpdates: true`, a timer checks every ten minutes, with up to one minute of jitter:
+If a candidate fails after opening persistent state, the updater stops Nylzo and writes `failed.json`. It never restores an old database, which could resurrect consumed messages.
 
-- Nylzo accepts a newer stable patch in the installed major/minor series. It requires an immutable GitHub release, the exact release workflow's Sigstore identity, GitHub provenance, and a digest-pinned image. A probe uses disposable data with no network before persistent state is touched.
-- Caddy verifies its publisher's signature and SHA-512 checksum and accepts patch upgrades in its installed major/minor series. Its update runs independently of Nylzo's update.
-- Host verification tools use SHA-256 pins from the reviewed initial configuration. Later Nylzo releases carry a signed `host-tools.json` manifest to refresh them transactionally; downloads are verified with the already trusted tools. A failed refresh retains the previous verified generation and prevents deployment of the candidate Nylzo release.
+Any release signed by the release workflow reaches production within one timer period. [Dependency updates](https://github.com/misaon/nylzo/wiki/Security-updates#human-approval-for-non-security-releases) proposes how to require a second human approval for non-security releases without delaying security patches.
 
-Minor/major upgrades require review. Host scripts and infrastructure are not automatically executed from the GitHub main branch. Flatcar uses its own signed Stable OS update mechanism and reboot window (03:00–04:00 UTC). The application health gate runs before update-engine can confirm a new boot slot; a failed new OS requests a reboot while the slot is still unconfirmed. Actual A/B recovery remains a cloud acceptance requirement.
+### Transition to isolated frontend delivery
 
-If a candidate fails after opening persistent state, the updater stops Nylzo and writes `failed.json`. It refuses automatic retries and does not restore an old database or blindly run an older binary. Restoring old message state could resurrect consumed capabilities. Investigate the failed version and database compatibility before recovery. Caddy can restore its previous binary because its update does not migrate message state.
+The Caddy release now embeds and serves the frontend independently of the API process. Pages, assets and the client manifest remain available if the backend stops. Caddy forwards only API, transparency JSON and health requests through a data-only response boundary. Its executable and configuration remain root-owned, and its service runs as `caddy`; the backend has no writable mount or administrative interface to either. This does not protect a compromised host, Caddy or release workflow.
 
-## Authenticated host monitoring
+Keep the Caddy binary, host bundle and application on the same Nylzo release. The updater now installs the compatible Caddy binary before activating a host bundle that may introduce new directives. **The first upgrade from an older updater requires a controlled transition:** stop the update timer and wait for any running update to finish; verify the new release's `nylzo-caddy_X.Y.Z_linux_ARCH.tar.gz` against its signed checksums and provenance, install its executable in the root-owned versioned `/opt/nylzo/caddy/release-vX.Y.Z/` directory, and atomically switch `/opt/nylzo/bin/caddy` to it. Restart Caddy with the existing configuration, retain the old tag in `/var/lib/nylzo-deploy/caddy.previous.tag`, and record `release-vX.Y.Z` in the root-owned `/var/lib/nylzo-deploy/caddy.tag` only after startup succeeds. Then activate the verified host bundle and complete the application upgrade and verify the client with the matching CLI. Keep the previous executable until acceptance passes. An older Caddy cannot load `nylzo_frontend`; bundle validation rejects that configuration before replacing it. Do not bypass this validation or enable the update timer until both releases match.
 
-The optional [host monitor](https://github.com/misaon/nylzo/wiki/Host-monitoring) adds a TLS 1.3 listener on TCP 8443, accessible only with the pinned client certificate. It serves a coarse, read-only report of host policy, services, free-space reserve, and update-check state. Only the public client certificate is installed on the VPS; the private identity stays with the operator and in a separate, main-only GitHub environment.
+### One-time step for servers provisioned before the host bundle
 
-This listener can be enabled while `publicAccess` remains false. GitHub checks it about every 15 minutes without opening application HTTPS or SSH to its runners. The separate client and synthetic-message checks remain hourly. Follow the monitor guide for certificate rotation, stale-report rejection, and an observed failure/recovery test before relying on notifications.
+A server provisioned before host bundles existed, including nylzo.com, still runs the scripts its Ignition wrote. They never install a bundle, and their probe and `run` start the container without `--ulimit memlock=-1:-1`, which Nylzo now needs for `mlockall`. Until you install the bundle, the old updater tries each new release and stops at its probe, before it touches the service: the server stays on 0.2.x and `nylzo-update.service` fails every ten minutes. If the running container already has no memory-lock limit (`sudo grep 'locked memory' "/proc/$(docker inspect -f '{{.State.Pid}}' nylzo)/limits"` shows `unlimited`), the old probe passes instead and the old updater installs the release by itself.
+
+Install the bundle once by hand, after a release containing `runtime-stage` and `system/runtime.json`. Runtime staging limits each Docker extension download to 512 MiB, verifies its SHA-256, and leaves the active extension unchanged if either check fails:
+
+1. Wait for a release that ships `nylzo-host_X.Y.Z.tar` and opens 0.2.x data: the [Operations guide](https://github.com/misaon/nylzo/wiki/Operations#logging-and-upgrades) of that release says that `serve` upgrades a schema 5 database. A release that refuses schema 5 fails on the real data, and API requests through Caddy return 502 until you recover as below.
+2. Set `AUTOMATIC_UPDATES=false` in the root-owned, mode-600 `/etc/nylzo/host.env`, stop `nylzo-update.timer`, and tell your users that their open messages will be deleted. Preserve your real administrator networks, `PUBLIC_ACCESS=false`, and `HARDWARE_KEYS_ONLY=false` unless a hardware key has already been tested.
+3. Keep the Hetzner console open and run the block with that release's tag and your real `host.env` values. `PUBLIC_ACCESS` and `ADMINISTRATOR_NETWORKS` must match the cloud firewall, or the host firewall closes SSH for you too. The block stops at the first failed check.
+
+```sh
+bash -euo pipefail <<'STEP'
+tag=vX.Y.Z
+bundle="nylzo-host_${tag#v}.tar"
+cd "$(mktemp -d)"
+base="https://github.com/misaon/nylzo/releases/download/$tag"
+curl -fsSLO "$base/checksums.txt" -O "$base/checksums.txt.sigstore.json" -O "$base/$bundle"
+/opt/nylzo/bin/cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/misaon/nylzo/.github/workflows/release.yml@refs/tags/$tag"
+grep " $bundle\$" checksums.txt | sha256sum --check --strict
+digest=$(sha256sum "$bundle" | cut -d ' ' -f 1)
+curl -fsSL "https://api.github.com/repos/misaon/nylzo/attestations/sha256:$digest" | /opt/nylzo/bin/jq -ce '.attestations[].bundle' > provenance.jsonl
+/opt/nylzo/bin/gh attestation verify "$bundle" --bundle provenance.jsonl --repo misaon/nylzo \
+  --signer-workflow misaon/nylzo/.github/workflows/release.yml --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+sudo grep -qx 'AUTOMATIC_UPDATES=false' /etc/nylzo/host.env
+sudo systemctl stop nylzo-update.timer
+sudo mkdir -p "/opt/nylzo/host/release-$tag"
+sudo tar --extract --file "$bundle" --directory "/opt/nylzo/host/release-$tag" --no-same-owner
+sudo bash "/opt/nylzo/host/release-$tag/update/runtime-stage" "/opt/nylzo/host/release-$tag/system/runtime.json"
+STEP
+```
+
+Keep provider-console access available, arrange the interruption, then run `sudo systemctl reboot`. This loads the verified runtime image without replacing binaries underneath running daemons. Reconnect and activate the same verified host generation:
+
+```sh
+bash -euo pipefail <<'STEP'
+tag=vX.Y.Z
+sudo bash "/opt/nylzo/host/release-$tag/update/activate" "/opt/nylzo/host/release-$tag"
+sudo /opt/nylzo/runtime/host-policy
+for unit in nylzo.service caddy.service nylzo-firewall.service; do sudo systemctl is-active --quiet "$unit"; done
+STEP
+```
+
+What follows:
+
+- Activation restarts the firewall, containerd, Docker and Caddy, and Nylzo 0.2.x restarts on the new `run`.
+- With automatic updates paused, explicitly start `nylzo-update.service` when ready. The updater installs the release. It switches to the release's Caddy, probes the image on empty data, stops Nylzo and starts the release on the real data. That first start deletes every message stored before it and logs `store-upgraded`, so every link sent earlier stops working.
+- Back up nothing first. The release cannot read those messages, and a copy would let them outlive their opens and expiry.
+- If the release does not become healthy, the updater stops Nylzo and writes `failed.json`, and API requests through Caddy return 502. Read `sudo journalctl -u nylzo`. If the release refused the database without changing it, go back: copy `/var/lib/nylzo-deploy/previous.json` over `current.json`, delete `failed.json` and run `sudo systemctl start nylzo`. The previous release opens the untouched database.
+
+After health and the application release are verified, set `AUTOMATIC_UPDATES=true` and reapply the current bundle to restore the updater timer. Host-bundle rollback does not downgrade the runtime image or restore Docker metadata. If the runtime fails to boot, use the provider console and the preserved previous image or Flatcar's original extension links under `/usr/share/flatcar/etc/extensions/`; do not silently return to a runtime with known vulnerabilities.
+
+Then move SSH to the hardware key. On Hetzner, Flatcar rebuilds `~core/.ssh/authorized_keys` from the files in `~core/.ssh/authorized_keys.d` at every boot, so an edit of `authorized_keys` itself is undone at the next reboot. Host bundles older than the Secure Enclave support reject its keys, so first check that `sudo sshd -T | grep -i pubkeyacceptedalgorithms` lists `sk-ecdsa-sha2-nistp256@openssh.com`. Use `update-ssh-keys` as `core`:
+
+1. Copy the public key to the server and add it with `update-ssh-keys -a hardware hardware.pub`. Log in with it from a second terminal.
+2. `update-ssh-keys -l` lists the key sets. Remove the one with the old Ed25519 key, `ignition` on a server that Ignition provisioned, with `update-ssh-keys -d ignition`.
+3. Set `HARDWARE_KEYS_ONLY=true` in `/etc/nylzo/host.env` and run `sudo /opt/nylzo/runtime/activate "$(readlink -e /opt/nylzo/host/current)"`. Activation refuses the setting while `authorized_keys.d` holds no hardware-backed key. sshd applies it to the next connection, so confirm one more login before you close the old session.
+
+## Encrypted data volume
+
+With `tang` in `site.json`, `nylzo-storage.service` keeps `/var/lib/nylzo`, `/var/lib/nylzo-secrets`, `/var/lib/caddy` and `/var/log/journal` on a LUKS2 volume in `/var/lib/nylzo-storage.luks`. Clevis binds it to two to five [Tang](https://github.com/latchset/tang) servers with the configured threshold and removes the formatting key, so the volume opens only when the Tang servers answer. Without Tang the volume does not open, and Nylzo, Caddy and the updater do not start.
+
+```json
+"tang": { "threshold": 2, "servers": [
+  { "url": "http://tang-a.example.net", "thumbprint": "<base64url SHA-256 JWK thumbprint>" },
+  { "url": "http://tang-b.example.org", "thumbprint": "<…>" } ] }
+```
+
+Run the Tang servers at two other providers, firewalled to the server's IPv4 and IPv6 addresses, logging every request, and alerting on requests outside the 03:00 to 04:00 UTC reboot window. Read a thumbprint with `jose jwk thp -a S256 -i <signing key>.jwk`. After the first boot, add an offline recovery passphrase: find the loop device with `losetup -j /var/lib/nylzo-storage.luks` and the Clevis slot with `sudo clevis luks list -d <device>`, then run `sudo clevis luks pass -d <device> -s <slot> | sudo cryptsetup luksAddKey --key-file - <device>` and store the new passphrase offline.
+
+It protects the pepper, the database, Caddy's TLS and ACME account keys, and the journal against a provider snapshot booted elsewhere, a leaked backup or disk, and a Hetzner token holder who copies the disk. It does not protect against a compromised running host, the provider reading guest memory or spoofing the server address, or a token holder who boots the same server into rescue mode while Tang still answers. Only Tang servers that answer only in the reboot window, or after an operator approves, close that gap, at the cost of availability.
+
+The volume is created only on an empty host. On an existing server, stop Nylzo and Caddy, move the four directories aside, create `/etc/nylzo/tang.json`, start `nylzo-storage`, copy the data back, and remove the plaintext copies. Free blocks of the old disk may still hold earlier data. On a suspected snapshot, deactivate the ACME account, revoke the certificate, rotate the pepper, and rotate the Tang keys.
+
+## Monitoring
+
+- With `heartbeatUrl` (or `/etc/nylzo/heartbeat.url` on an existing host), the host posts to an independent dead-man's switch such as [healthchecks.io](https://healthchecks.io/) every five minutes: the URL when every check passes, `URL/fail` otherwise. Only up or down leaves the host. Missing beats raise the alert, so it does not depend on GitHub's best-effort schedule.
+- The optional [host monitor](https://github.com/misaon/nylzo/wiki/Host-monitoring) on 8443 serves the same coarse report to a pinned client certificate; GitHub reads it as a secondary check.
+- The `domain` job of `monitor.yml` checks the CAA set, mail records, registrar locks, expiry, and every new certificate in Certificate Transparency.
 
 ## Acceptance and operation
 
 Before accepting real traffic:
 
-1. Confirm public DNSSEC validation, certificate issuance, HTTP redirects, IPv4 and IPv6 client address handling, and refusal of public backend/SSH access.
-2. Run a matching verified `nylzo verify-client --server https://your-domain`, create/read/burn synthetic messages, reboot, and confirm a burned message stays gone and the pepper stays unchanged. Check that `nylzo-bandwidth.service` is active and the public interface retains its 40 Mbit/s TBF queue after a network reload and reboot.
-3. Exercise one signed Nylzo patch update, rejected signature/provenance, a failed candidate, an actual Flatcar A/B OS update, and OS health-gate failure. Record the observed recovery behavior.
-4. Connect [host monitoring](https://github.com/misaon/nylzo/wiki/Host-monitoring) and test alert delivery. After setting `NYLZO_MONITOR_URL`, the repository's hourly `monitor` workflow also verifies the public web client and creates, decrypts, and consumes a synthetic five-minute message. This uses about 24 creations per day; account for it in the daily quota. Capability links stay in private temporary files and are removed without artifact upload. Check the host report and upstream release state together: an active updater alone does not prove that every patch is installed.
+1. Confirm DNSSEC, the CAA set, certificate issuance, redirects (including `www`), IPv4 and IPv6 client addresses, and that SSH and the backend refuse other sources.
+2. Run a matching verified `nylzo verify-client`, create, read and burn synthetic messages, reboot, and confirm a burned message stays gone and the pepper is unchanged.
+3. Exercise a signed patch update, a host bundle update, a rejected signature, a failed candidate, a Flatcar A/B OS update and a health-gate failure.
+4. Stop `nylzo-host-status.timer` for 15 minutes and confirm that the heartbeat alert arrives, then start it again.
 
-Inspect the host through allowlisted SSH:
-
-Before the first SSH login, open the server's console from the authenticated Hetzner account. After initialization, `nylzo-ssh-identity.service` prints the Ed25519 host-key fingerprint there. Compare it with the key offered by SSH, then pin the matching key in your local known-hosts file. A fingerprint obtained only with `ssh-keyscan` over the same network is not an independent identity check. Keep strict host-key checking enabled.
+Before the first SSH login, compare the Ed25519 host-key fingerprint that `nylzo-ssh-identity.service` prints on the Hetzner console with the one SSH offers, and pin it.
 
 ```sh
-sudo systemctl status nylzo caddy nylzo-update.timer update-engine
-sudo journalctl -u nylzo-initialize -u nylzo-update -u nylzo-ready
-sudo cat /var/lib/nylzo-deploy/current.json
+sudo systemctl status nylzo caddy nylzo-firewall nylzo-update.timer update-engine
+sudo journalctl -u nylzo-host -u nylzo-initialize -u nylzo-update -u nylzo-ready
+sudo cat /var/lib/nylzo-deploy/current.json; readlink /opt/nylzo/host/current
 ```
 
-The profile deliberately disables Hetzner disk backups. Rolling back a whole-server snapshot can restore already-consumed message state. Follow the retention and recovery policy in [Operations](https://github.com/misaon/nylzo/wiki/Operations); keep configuration/pepper recovery material separate from message data. After a successful Nylzo update, cleanup retains the current and previous Nylzo image, Caddy binary, and verification-tool generation. It touches only this deployment's image repository and directories. Periodically inspect disk usage; failed candidate evidence is retained for investigation. Do not run a global Docker prune as part of a security update.
+For planned work, `gh workflow run watch.yml -f directive=maintenance` publishes a signed maintenance directive, which the host applies within about six minutes (GitHub caches the file for five), and `-f directive=normal` ends it, without a restart. Meanwhile the production watch expects the maintenance page and alerts only on a changed client. The flag is `/var/lib/nylzo-directive/maintenance` (the older `/var/lib/caddy/maintenance` no longer applies), owned by root, so Caddy can read it but not remove it; a newer signed directive overrides a flag set by hand. [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting#maintenance) lists what changes while the file exists.
 
-Hetzner and administrator accounts remain trusted. This profile does not provide Secure Boot, a vTPM-backed disk key, confidential computing, DDoS immunity, or protection from a malicious host operator serving altered browser code. It reduces routine maintenance; account recovery, alerts, incident response, and reviewed breaking upgrades still need an operator.
+Hetzner backups stay off: restoring a snapshot can resurrect consumed messages. Cleanup keeps the current and previous image, Caddy, tools and host generation.
+
+Hetzner and administrator accounts remain trusted. The profile has no Secure Boot, vTPM, confidential computing or DDoS immunity, and does not stop a malicious host operator from serving altered browser code.
 
 ## Sources and maintenance
 
-Versions and checksums are in [toolchain.json](https://github.com/misaon/nylzo/blob/main/deploy/hetzner-flatcar/toolchain.json), `mise.lock`, and the provider locks. Renovate tracks providers, tool versions and binary checksums. Qualifying changes follow the [dependency update policy](https://github.com/misaon/nylzo/wiki/Security-updates); signed Nylzo release evidence authorizes the host-tool and Caddy versions. The profile emits native Ignition JSON and validates it with the official validator; it does not depend on Butane.
+Versions and checksums are in [toolchain.json](https://github.com/misaon/nylzo/blob/main/deploy/hetzner-flatcar/toolchain.json), `mise.lock` and the provider locks. The host bundle source is [deploy/hetzner-flatcar/host](https://github.com/misaon/nylzo/tree/main/deploy/hetzner-flatcar/host); `manifest` maps each file to its place on the host.
+
+CI renders the configuration for a dummy site, validates it with `ignition-validate`, tests the scripts in containers, and boots the profile in QEMU: the image installer, then two boots of a server with the bundle of this revision embedded, two Tang servers on the runner, and the release named in `tools/deploy/check.mts`. The runner serves that release's GitHub API documents to the VM; the VM still verifies signatures and provenance.
 
 - [OpenTofu: state and plan encryption](https://opentofu.org/docs/v1.13/language/state/encryption/)
-- [Flatcar: supply-chain verification](https://www.flatcar.org/docs/latest/security/supply-chain/), [PXE provisioning](https://www.flatcar.org/docs/latest/deploy/bare-metal/booting-with-pxe/), and [update strategies](https://www.flatcar.org/docs/latest/updates-releases/releases/update-strategies/)
-- [Caddy: signature verification](https://caddyserver.com/docs/signature-verification)
-- [Cloudflare: DNS-only mode](https://developers.cloudflare.com/dns/proxy-status/), [DNSSEC](https://developers.cloudflare.com/dns/dnssec/), and [migration](https://developers.cloudflare.com/dns/dnssec/dnssec-active-migration/)
+- [Flatcar: supply-chain verification](https://www.flatcar.org/docs/latest/security/supply-chain/), [update strategies](https://www.flatcar.org/docs/latest/updates-releases/releases/update-strategies/), [LUKS](https://www.flatcar.org/docs/latest/security/encryption/luks/), [releases](https://www.flatcar.org/releases)
+- [Caddy: global options](https://caddyserver.com/docs/caddyfile/options) and [tls](https://caddyserver.com/docs/caddyfile/directives/tls)
+- [Let's Encrypt: CAA](https://letsencrypt.org/docs/caa/) and [profiles](https://letsencrypt.org/docs/profiles/)
+- [Cloudflare: CAA records](https://developers.cloudflare.com/ssl/edge-certificates/caa-records/) and [disable Universal SSL](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/disable-universal-ssl/)
+- [Cloudflare: post-quantum support by client](https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-support/)
+- [OpenSSH release notes](https://www.openssh.com/releasenotes.html) and [sshd_config](https://man.openbsd.org/sshd_config.5)
 - [Hetzner: server security limitations](https://docs.hetzner.com/cloud/servers/faq/)
-- [systemd-networkd: token bucket traffic shaping](https://www.freedesktop.org/software/systemd/man/254/systemd.network.html#%5BTokenBucketFilter%5D%20Section%20Options)
+- [systemd-timesyncd.conf](https://www.freedesktop.org/software/systemd/man/latest/timesyncd.conf.html), [systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+- [hstspreload.org](https://hstspreload.org/)
 
 ---
 

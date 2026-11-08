@@ -11,6 +11,7 @@ Nylzo shares text and files through links with an expiry and an open limit. The 
 | Work from a terminal        | [CLI guide](https://github.com/misaon/nylzo/wiki/CLI)                                                         |
 | Run your own instance       | [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting), then [operations](https://github.com/misaon/nylzo/wiki/Operations)    |
 | Understand the limits       | [Security model](https://github.com/misaon/nylzo/wiki/Security-model)                                         |
+| Keep the server out         | [Verified clients](https://github.com/misaon/nylzo/wiki/Verified-clients)                                     |
 | Change the code             | [Development](https://github.com/misaon/nylzo/wiki/Development) and [contributing](https://github.com/misaon/nylzo/wiki/Contributing) |
 
 ## Reference

@@ -4,14 +4,17 @@ Deployment profiles live under [`deploy/`](https://github.com/misaon/nylzo/tree/
 
 The [Compose example](https://github.com/misaon/nylzo/tree/main/deploy/compose) runs Nylzo behind Caddy with TLS. Use a Linux server with Docker Engine, Docker Compose v2, a domain pointing to the server, and ports 80/tcp, 443/tcp, and 443/udp open.
 
+Caddy comes from the same release as Nylzo and embeds the same static web client. It serves pages, assets and the client manifest itself; only API requests, the transparency JSON and health checks reach the backend. The release workflow builds `ghcr.io/misaon/nylzo-caddy` from [deploy/caddy](https://github.com/misaon/nylzo/tree/main/deploy/caddy) with the repository's pinned Go toolchain and dependency versions, so a Go or dependency fix does not wait for an upstream image rebuild.
+
 The TLS endpoint sees ciphertext, request signatures, and leases, and can replace the web client. Terminate TLS on infrastructure you trust with the server itself. Read the [security model](https://github.com/misaon/nylzo/wiki/Security-model) and [operations guide](https://github.com/misaon/nylzo/wiki/Operations) before deployment.
 
 ## Prepare the deployment
 
-1. Download and [verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release). Verify the container image's signature and provenance against the selected tag and pin its digest.
+1. Download and [verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release). Verify the signatures and provenance of both container images against the selected tag and pin their digests.
 2. Copy [compose.yaml](https://github.com/misaon/nylzo/blob/main/deploy/compose/compose.yaml), [Caddyfile](https://github.com/misaon/nylzo/blob/main/deploy/compose/Caddyfile), and [.env.example](https://github.com/misaon/nylzo/blob/main/deploy/compose/.env.example) into a private deployment directory. Copy `.env.example` to `.env`.
-3. Set `NYLZO_IMAGE` to the digest-pinned reference printed by the verification guide. Set `NYLZO_DOMAIN` to your lowercase domain and `NYLZO_GLOBAL_DAILY_CREATES` to a cap your disk can support.
+3. Set `NYLZO_IMAGE` and `NYLZO_CADDY_IMAGE` to the digest-pinned references printed by the verification guide. Set `NYLZO_DOMAIN` to your lowercase domain and `NYLZO_GLOBAL_DAILY_CREATES` to a cap your disk can support.
 4. Fill in `NYLZO_OPERATOR`, `NYLZO_CONTACT` (email or HTTPS address), and `NYLZO_HOSTING`. They appear on `/transparency`. Compose derives `NYLZO_PUBLIC_URL` from the domain for canonical URLs, previews, and the sitemap.
+5. Keep Docker's data root, which holds the `nylzo-data` volume, on ext4 or XFS: Nylzo erases a deleted message by overwriting its blocks in place and refuses to start on btrfs, ZFS or an overlay. The Compose file raises the memlock limit, because the server locks its memory against swap.
 
 Generate a server pepper in the deployment directory. The container runs as UID 65532 and must be the only account able to read the file:
 
@@ -23,7 +26,15 @@ sudo chown 65532:65532 secrets/pepper
 sudo chmod 0400 secrets/pepper
 ```
 
-Run this only for a new deployment; do not overwrite an existing pepper during an upgrade. Keep it outside the database. Losing the pepper makes existing tokens unverifiable and live messages inaccessible. A leaked pepper combined with server data enables additional guessing attacks; see the [protocol](https://github.com/misaon/nylzo/wiki/Protocol).
+Create Caddy's state directory for its certificates and ACME account. Caddy runs as UID 65533, separate from Nylzo's 65532, so its account owns neither the pepper nor Nylzo's data, even outside the container:
+
+```sh
+sudo install -d -o 65533 -g 65533 -m 0700 caddy-state
+```
+
+Neither UID may belong to an account on the host. Compose refuses to start when `caddy-state` is missing, rather than creating a directory Caddy cannot write.
+
+Run the pepper commands only for a new deployment; do not overwrite an existing pepper during an upgrade. Keep it outside the database. Losing the pepper makes existing tokens unverifiable and live messages inaccessible. A leaked pepper combined with server data enables additional guessing attacks; see the [protocol](https://github.com/misaon/nylzo/wiki/Protocol).
 
 On your own workstation, create the abuse-reporting key with a verified CLI:
 
@@ -31,7 +42,7 @@ On your own workstation, create the abuse-reporting key with a verified CLI:
 nylzo report-key --key-file "$HOME/nylzo-report-key"
 ```
 
-Copy the printed **public** `NYLZO_REPORT_KEY=…` value into `.env`. Keep the private key on the workstation and off the server; it is needed to decrypt reports.
+Copy the printed **public** `NYLZO_REPORT_KEY=…` value into `.env`. Keep the private key on the workstation and off the server; it is needed to decrypt reports. Encrypt it right away, for example `age --encrypt --passphrase --output "$HOME/nylzo-report-key.age" "$HOME/nylzo-report-key" && rm "$HOME/nylzo-report-key"`, and decrypt it only into a pipe when you read reports.
 
 Start from the deployment directory:
 
@@ -43,17 +54,22 @@ Check the HTTPS instance and its `/transparency` page. Run `nylzo verify-client 
 
 ## What the example configures
 
-- Nylzo has a read-only root filesystem, drops all Linux capabilities, and sets `no-new-privileges`. Only `nylzo-data` is writable. The pepper is a Docker secret file, rather than a process environment value.
-- The network has IPv4 and IPv6. Caddy uses fixed addresses `172.30.80.2` and `fd1f:9791:e50b::2`. Nylzo trusts only those proxy addresses, and Caddy replaces client-supplied forwarding headers. Other containers use the upper half of each subnet. If these ranges conflict with your network, change the subnets, Caddy addresses, and trusted proxies together.
+- Nylzo has a read-only root filesystem, drops all Linux capabilities, and sets `no-new-privileges`. Only `nylzo-data` is writable. The pepper is a Docker secret file, rather than a process environment value. It may use 512 MiB, 1.5 CPUs and 128 processes, and has no memory-lock limit (`memlock: -1`), so it can lock its memory and keep secrets out of swap.
+- Caddy has the same restrictions and runs as UID and GID 65533, apart from Nylzo's 65532, with 512 MiB, one CPU and 256 processes. Its container sets `net.ipv4.ip_unprivileged_port_start` to 80, which lets it bind ports 80 and 443 without `NET_BIND_SERVICE`. Only the `caddy-state` directory, which holds certificates and the ACME account, is writable. Its admin API is off. Neither container writes core dumps.
+- Caddy accepts only TLS 1.3 with X25519MLKEM768, the hybrid post-quantum key exchange every browser in `web/.browserslistrc` uses by default. Older clients cannot connect, among them Safari and iOS before 26, Firefox ESR 128, curl on Ubuntu 24.04, and many link-preview bots and uptime monitors ([transport](https://github.com/misaon/nylzo/wiki/Security-model#transport)). HTTP/3 0-RTT is off, so replayed early data never reaches Nylzo and every request comes from a validated client address. Unknown host names get no certificate (`strict_sni_host`) and only Let's Encrypt issues the certificate.
+- Caddy limits headers to 16 KB and bodies to 6 MiB, and closes connections that stall: 10 s for headers, 20 s without body data, 6 minutes for a whole body or response, 2 minutes idle. When Caddy itself fails a request, for example because Nylzo does not answer, a browser that navigated gets the server error page from the frontend under that page's CSP, and every other request gets the bare status with a `default-src 'none'` CSP. Both carry `nosniff`, HSTS and `no-store`.
+- The network has IPv4 and IPv6. Caddy uses fixed addresses `172.30.80.2` and `fd1f:9791:e50b::2`. Nylzo trusts only those proxy addresses. Caddy sets `X-Forwarded-For` itself and removes client-sent `X-Real-IP`, `Forwarded`, `True-Client-IP` and similar headers. Other containers use the upper half of each subnet. If these ranges conflict with your network, change the subnets, Caddy addresses, and trusted proxies together.
 - Docker Engine's default IPv6 firewall support is required. Without the IPv6 network, Docker's userland proxy can make all IPv6 users share one source-address rate-limit bucket. Docker Desktop also proxies incoming traffic and can collapse source addresses; use Linux with Docker Engine for production.
 - The global daily cap defaults to 2,000 creations. Proof of work starts at 1,000; at the cap, creation returns 503 while reading continues. Address limits reset with the process, so the global cap protects disk capacity against clients rotating addresses.
 - A maximum-size message is about 5.4 MB and may live for seven days. Budget up to eight daily caps of stored messages: about 86 GB at 2,000 creations per day. Adjust the cap for your disk. Below the 1 GiB free-space reserve, creation stops while reading, cancellation, and deletion continue.
 - Both containers use the `local` log driver with at most three 10 MB files. Caddy's access logging and error loggers containing request details are disabled, preventing proxy failures from logging addresses, message paths, or `X-Nylzo-*` headers. Startup and certificate logs remain.
-- Caddy reuses idle upstream connections for at most 25 seconds, below Nylzo's 30-second idle timeout. It removes `Server` and `Via` headers, including on errors and HTTP redirects, and closes requests for other hosts without an HTTP response. Nylzo supplies CSP and the remaining security headers.
+- Caddy reuses idle upstream connections for at most 25 seconds, below Nylzo's 30-second idle timeout. It removes `Server` and `Via` headers, including on errors and HTTP redirects, and closes requests for other hosts without an HTTP response. Caddy supplies the frontend's CSP and security headers. Backend responses pass through a data-only boundary: only JSON, encrypted blob bytes and plain-text health responses are accepted; redirects, unexpected content types and encoded bodies are rejected. Rejected upstream replies are closed before their bodies are read, and successful bodyless acknowledgements remain HTTP 204. Only content length, retry timing and the three protocol headers are forwarded. Cookies, refreshes, resource hints, service-worker permissions and backend security policies are discarded.
+
+The frontend is part of Caddy's read-only executable, outside the backend process and its writable data volume. Compromising the backend alone cannot replace frontend pages or assets through this deployment. The host, Caddy, the release process and browser/device security remain trusted; a client-side injection vulnerability would still require its own fix.
 
 ## Process abuse reports
 
-The server stores reports sealed to the operator's public key in daily UTC files under `abuse/`. The image has no shell. Copy reports to your workstation:
+The server stores reports sealed to the operator's public key in daily UTC files under `abuse/`. The image has no shell. Copy reports out to your workstation; never `docker cp` or `docker compose cp` anything into the Nylzo container, because Docker 28 and older let a compromised container redirect such a copy onto host files (GHSA-vp62-88p7-qqf5, GHSA-x86f-5xw2-fm2r):
 
 ```sh
 docker compose cp nylzo:/home/nonroot/abuse/. ./abuse
@@ -62,7 +78,7 @@ docker compose cp nylzo:/home/nonroot/abuse/. ./abuse
 Decrypt them on the workstation with the private reporting key:
 
 ```sh
-cat abuse/*.sealed | nylzo reports --key-file "$HOME/nylzo-report-key"
+cat abuse/*.sealed | nylzo reports --key-file <(age --decrypt "$HOME/nylzo-report-key.age")
 ```
 
 After review, place approved message IDs in a private file, one per line. Run from the deployment directory:
@@ -73,13 +89,27 @@ docker compose exec -T nylzo /ko-app/nylzo takedown < approved-ids.txt
 
 Takedown deletes the server's message blob without reading its content. Use an optional reporter contact only for acknowledgement and the moderation decision. Delete decrypted reports after review; they contain message IDs and contact addresses. See [Operations](https://github.com/misaon/nylzo/wiki/Operations#abuse-reports-and-takedown) for retention, quotas, and sanitization.
 
+## Maintenance
+
+Create an empty file `caddy-state/maintenance` to put the instance into maintenance, and delete it to end maintenance. Caddy checks for the file on every request, so neither step needs a restart. While the file exists:
+
+- a page request gets the maintenance page in English or Czech, chosen by `Accept-Language`, with status 503 and `Retry-After: 30`. The page reloads itself every 30 seconds and runs no application code.
+- API and transparency requests get 503 `{"error":"unavailable"}` with `Retry-After: 30` and never reach Nylzo.
+- Assets and `/healthz` pass as usual, so the page loads its styles and monitoring still sees Nylzo.
+
+Messages keep expiring on schedule, because expiry follows `expires_at`.
+
 ## Upgrade and rotate keys
 
-Verify the new image against its exact tag, update the digest-pinned `NYLZO_IMAGE`, and run `docker compose up -d`. Do not overwrite the pepper or reporting key. Read the [operations guide](https://github.com/misaon/nylzo/wiki/Operations#logging-and-upgrades) for schema compatibility.
+Keep both images and the Caddyfile from the same release: the `nylzo_frontend` directive requires Nylzo's Caddy build, and an older or upstream-only Caddy rejects it. The `contact` lines of `nylzo_frontend` and `nylzo_error` take `NYLZO_CONTACT` too, so the pages Caddy serves may link the operator's contact; give the Caddy container the same value as the server. Verify both new images against their exact tag, update the digest-pinned `NYLZO_IMAGE` and `NYLZO_CADDY_IMAGE`, and run `docker compose up -d`. Do not overwrite the pepper or reporting key. Read the [operations guide](https://github.com/misaon/nylzo/wiki/Operations#logging-and-upgrades) for schema compatibility.
+
+A deployment that still runs the official `caddy` image must also take the new `compose.yaml` and create `caddy-state` as shown above. Caddy then runs as UID 65533, keeps its state in that directory and requests a new certificate on first start. Once HTTPS works, remove the old volumes with `docker volume rm nylzo_caddy-data nylzo_caddy-config`.
+
+The Caddyfile requests ordinary 90-day certificates. To match the Hetzner profile, add `issuer acme { profile shortlived }` to the site's `tls` block for 160-hour certificates, and alert on certificate expiry. Publish CAA `issue "letsencrypt.org; validationmethods=http-01,tls-alpn-01; accounturi=…"` and `issuewild ";"` for your domain, and turn off any CDN-managed certificates for it.
 
 For pepper rotation, keep the previous pepper as a second Docker secret and configure `NYLZO_PEPPER_PREVIOUS_FILE`, then generate the new pepper. Retain the previous pepper for seven days so live messages remain accessible. See [Operations](https://github.com/misaon/nylzo/wiki/Operations#configuration).
 
-The example's retention policy does not back up message content. Keep configuration and pepper backups separate from message data, and keep the reporting private key on the workstation. Review your own retention policy before adding database, volume, or host-level backups.
+The example's retention policy does not back up message content. Keep configuration and pepper backups separate from message data, and keep the reporting private key on the workstation. Review your own retention policy before adding database, volume, or host-level backups. Such a backup must leave out the epoch seed (`epoch/` in the data volume): a copy of it, together with a link and a copy of the message, opens any message that expires after the backup was taken, at any later time. The same holds for a disk image or provider snapshot of the host. To keep the seed off the disk, bind-mount a host directory on tmpfs, such as `/run/nylzo-epoch` owned by UID 65532 with mode 0700, and set `NYLZO_EPOCH_DIR` to it; a host reboot then ends every live message. See [Expiry keys](https://github.com/misaon/nylzo/wiki/Operations#expiry-keys).
 
 ## Choosing a runtime for a new VPS
 

@@ -6,7 +6,7 @@ Nylzo publishes evidence about its development process and releases. These check
 | ----------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | CodeQL            | Go, JavaScript/TypeScript, and GitHub Actions security analysis                                | Every PR; affected languages on main; full weekly and manual runs                                  |
 | OpenSSF Scorecard | Repository protections, workflow permissions, dependency practices, and other project controls | Relevant main changes and weekly                                                                   |
-| Codecov           | Go race-test shard coverage and TypeScript unit coverage                                       | Existing relevant test jobs; reports uploaded after successful tests                               |
+| Codecov           | Go race-test coverage and TypeScript unit coverage                                             | Existing relevant test jobs; reports uploaded after successful tests                               |
 | Grype             | Known vulnerabilities in the release archive SBOMs and both container platforms                | Before stable release promotion; daily for the latest published release; Compose integration tests |
 | Harden-Runner     | Network, process, and file activity on CI runners                                              | Jobs that execute source code or automation tools                                                  |
 | OpenSSF Baseline  | Maintainer assertions against the published baseline requirements                              | Maintainer review when the project or its controls change                                          |
@@ -15,11 +15,21 @@ Nylzo publishes evidence about its development process and releases. These check
 
 The required SCA job checks the application, frontend workspace and release-tooling lockfiles with pinned OSV-Scanner. It rejects known malware, vulnerabilities and unapproved licenses, subject only to the existing exact, reviewed patch/VEX assessments. It generates an SPDX 2.3 SBOM for every checked source commit and retains it with the dependency report. Release SBOMs keep their versioned names, signatures and attestations.
 
-Frontend builds and tests, release-tooling tests, Compose and provisioning checks wait for SCA to pass. The release workflow also scans before executing the frontend build. Installation uses frozen lockfiles, a release-age policy and disabled dependency lifecycle builds. The only package executed by the installer for patch verification must first match the reviewed content hashes.
+The web and release-tooling locks use minimatch 11.0.1 to address [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249). A parent-specific override makes the Svelte MCP checker use the current ESLint, removing its legacy minimatch chain. Its full source check remains required and passes on the new version. No vulnerability exception is used for this advisory; remove these temporary overrides when the upstream dependency requirements include the fix.
+
+Frontend builds and tests, release-tooling tests, Compose and provisioning checks wait for SCA to pass. The release workflow also scans before executing the frontend build. Installation uses frozen lockfiles, a release-age policy and disabled dependency lifecycle builds. The only package executed by the installer for patch verification must first match the reviewed content hashes. The gate and the web installer import only Node.js built-in modules, so no release-tooling package runs before the scan has checked it; a lint rule on both folders enforces this.
 
 [Socket Security](https://socket.dev/dashboard/org/nylzo) adds package-behavior analysis through a GitHub App installed only on `misaon/nylzo`. It receives dependency manifests and lockfiles. The comprehensive policy blocks known and suspected malware, critical CVEs and non-registry dependency sources; custom rules also block possible typosquats, obfuscated code and protestware. It has no review or tag-protection bypass. Renovate remains the update producer. Do not treat a Socket warning, an SBOM or a clean vulnerability report as proof that a package is safe.
 
-The repository configuration does not ignore bot authors or disable alert categories. The Socket PR Alerts check is required on both main and maintenance branches, bound to the Socket App identity. New-source PR CI also waits for that exact-head result before completing, so the dependency coordinator cannot race a still-running scan. Review new findings individually; do not silence a category to unblock an update. See [Socket permissions](https://docs.socket.dev/docs/permissions) and [repository configuration](https://docs.socket.dev/docs/socket-yml).
+The repository configuration does not ignore bot authors or disable alert categories. The Socket PR Alerts check is required on both main and maintenance branches, bound to the Socket App identity. New-source PR CI also waits for that exact-head result before completing, so Renovate cannot merge while the scan is still running. Review new findings individually; do not silence a category to unblock an update. See [Socket permissions](https://docs.socket.dev/docs/permissions) and [repository configuration](https://docs.socket.dev/docs/socket-yml).
+
+## Browser boundary tests
+
+Server tests cover canonical origin matching, scheme and port mismatches, sibling domains, opaque and duplicate headers, Fetch Metadata, required browser request markers, native-client compatibility and rejection before body reads. Public targets are pinned to configuration; an unconfigured browser instance permits only loopback targets.
+
+Browser tests verify `crossOriginIsolated`, the security headers, blocked cross-origin forms and frames, severed opener references, and literal rendering of hostile HTML. Chromium additionally tests native Trusted Types sinks and policy restrictions, that every external link of each page matches its `Connection-Allowlist` and that a page cannot navigate anywhere else. The eval probe runs from a clicked DOM event because Playwright's debugger evaluation can bypass the page's eval CSP; a successful debugger eval is not evidence of an application bypass. Existing SRI, external-resource blocking, secret-transfer and all-browser workflows remain required.
+
+The frame test does not read the blocked frame, because Playwright waits indefinitely for a frame that Firefox blocked. It records which instance responses reach the foreign page instead: the framed document must arrive, and none of the module scripts a rendered application would load before the outer load event may follow. The Chromium project grants Local Network Access, which would otherwise block the loopback frame before `frame-ancestors` applies; without that grant the test fails instead of passing vacuously.
 
 ## Browser key handling
 
@@ -39,9 +49,9 @@ The [control policies](https://github.com/misaon/nylzo/wiki/Security-controls) d
 
 ## Test coverage
 
-[Codecov](https://app.codecov.io/gh/misaon/nylzo) receives the existing Go race-test shard profiles and the core and web-client Vitest reports. Go profiles use atomic counters and instrument first-party packages. The TypeScript core and web client use Istanbul to avoid profiling third-party cryptographic dependencies in hot loops.
+[Codecov](https://app.codecov.io/gh/misaon/nylzo) receives the Go race-test profile and the core and web-client Vitest reports. Go profiles use atomic counters and instrument first-party packages. The TypeScript core and web client use Istanbul to avoid profiling third-party cryptographic dependencies in hot loops.
 
-TypeScript reports include unexecuted source files. Go reports cover the packages compiled for the Linux test jobs. Test files and TypeScript declaration files are excluded. Go timing acceptance tests, fuzzing, and Playwright tests still run separately; they are not represented in these unit-coverage percentages. The component breakdown separates cryptographic code from the browser UI and server.
+TypeScript reports include unexecuted source files. Go reports cover the packages compiled for the Linux test jobs. Test files and TypeScript declaration files are excluded. The Go timing acceptance tests run alone after the race suite, without coverage; fuzzing and Playwright tests run in their own jobs. None of them is represented in these unit-coverage percentages. The component breakdown separates cryptographic code from the browser UI and server.
 
 Go and TypeScript have separate carryforward flags, so a skipped, unchanged component can retain its previous report. Documentation changes do not start test jobs to refresh a badge. Repository-relative LCOV paths prevent identically named files in the two TypeScript workspaces from being combined incorrectly.
 
@@ -53,9 +63,13 @@ The pinned Grype binary checks all six archive SBOMs and the container by digest
 
 GoReleaser first uploads a draft release and a `staging-VERSION` container tag. The release workflow signs and attests the candidate, then scans it. Only a passing candidate is promoted to the stable version tag. Its digest must remain identical during promotion. The GitHub release is published next; `latest` is updated last. A failed candidate cannot replace `latest`.
 
-The [scheduled scan](https://github.com/misaon/nylzo/actions/workflows/vulnerabilities.yml) verifies the published checksum signature and image signature before scanning. This catches vulnerabilities disclosed after publication. Reports are retained as workflow artifacts. SBOM and vulnerability reports are inventories and findings, not proof of safety.
+The [six-hour vulnerability inventory](https://github.com/misaon/nylzo/actions/workflows/renovate.yml) verifies the published checksum signature and image signature before scanning. This catches vulnerabilities disclosed after publication. Reports are retained as workflow artifacts. SBOM and vulnerability reports are inventories and findings, not proof of safety.
 
 Module-level matches need review. For example, [GO-2026-5932](https://pkg.go.dev/vuln/GO-2026-5932) concerns the deprecated `golang.org/x/crypto/openpgp` packages. Nylzo uses other packages from that module and does not link OpenPGP. A module inventory can still report the advisory; the report retains that finding. The required `govulncheck` analysis checks package and symbol reachability.
+
+## Toolchain
+
+CI and release jobs install Go with mise from the version and checksum in `mise.lock`. Each job that uses Go runs `tools/verify-go-toolchain` and stops when `go` reports another version. Release jobs install tools without a cache.
 
 ## Runner monitoring
 

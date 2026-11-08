@@ -12,7 +12,7 @@ Include:
 
 Do not send real message links, passphrases or other people's data. A link made on a local test server is enough.
 
-To report a message on a public instance that carries fraud, malware or illegal content, use the instance's `/report` page instead. This policy covers flaws in Nylzo itself.
+To report a message on a public instance that carries fraud, malware or illegal content, write to the operator contact on the instance's `/transparency` page instead, if it lists one. This policy covers flaws in Nylzo itself.
 
 ## Scope
 
@@ -33,7 +33,7 @@ Only the latest stable release receives security fixes and ordinary bug fixes. S
 
 ## Coordinated disclosure
 
-The maintainer aims to acknowledge reports within five business days. This is a best-effort target, not a guaranteed response time or a paid bug bounty. GitHub notifications are the primary contact channel; if there is no acknowledgement, follow up in the private report or contact [email@ondrejmisak.cz](mailto:email@ondrejmisak.cz) without including exploit details in the email.
+The maintainer aims to acknowledge reports within five business days. This is a best-effort target. There is no guaranteed response time and no paid bug bounty. GitHub notifications are the primary contact channel; if there is no acknowledgement, follow up in the private report or contact [email@ondrejmisak.cz](mailto:email@ondrejmisak.cz) without including exploit details in the email.
 
 Please allow investigation and a coordinated fix before public disclosure. The maintainer will discuss impact, mitigation, and a disclosure date in the private report. Confirmed vulnerabilities should receive a GitHub Security Advisory and a CVE where appropriate, with credit according to the reporter's preference. There is no external security certification implied by this policy or by passing CI.
 
@@ -41,7 +41,7 @@ Test only systems and data you own or have explicit permission to test. Prefer a
 
 ## Official sources and artifact verification
 
-The canonical source is [misaon/nylzo](https://github.com/misaon/nylzo). Download releases only from its [Releases page](https://github.com/misaon/nylzo/releases) and container images from `ghcr.io/misaon/nylzo`. A checksum alone does not establish authenticity: verify its Sigstore signature and the artifact's provenance against this repository and the exact release tag. Use [Verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release) and the [release checklist](https://github.com/misaon/nylzo/wiki/Release-checklist).
+The canonical source is [misaon/nylzo](https://github.com/misaon/nylzo). Download releases only from its [Releases page](https://github.com/misaon/nylzo/releases) and container images from `ghcr.io/misaon/nylzo` and `ghcr.io/misaon/nylzo-caddy`. A checksum alone does not establish authenticity: verify its Sigstore signature and the artifact's provenance against this repository and the exact release tag. Use [Verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release) and the [release checklist](https://github.com/misaon/nylzo/wiki/Release-checklist).
 
 ## Fixes and releases
 

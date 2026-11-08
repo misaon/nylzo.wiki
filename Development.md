@@ -18,7 +18,7 @@ For hot reload, run this in a second terminal:
 mise run dev:web
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` to the local development server; `NYLZO_DEV_API` overrides that address. Test production CSP and nonces through the embedded client or browser tests, because Vite does not serve the production CSP. A plain HTTP LAN address does not provide the secure context Web Crypto requires; use HTTPS or localhost.
+Open `http://localhost:5173`. Vite proxies `/api` to the local development server; `NYLZO_DEV_API` overrides that address. Test the production CSP through the embedded client or browser tests, because Vite does not serve the production CSP. A plain HTTP LAN address does not provide the secure context Web Crypto requires; use HTTPS or localhost.
 
 `mise run dev:reset` **deletes** local messages and keys in `.dev/`.
 
@@ -32,13 +32,15 @@ mise run e2e:browsers
 mise run e2e
 ```
 
-`test` runs Go with the race detector and the TypeScript suites. `lint` runs Go, TypeScript, workflow, and shell checks. `mise tasks` lists all tasks.
+`test` runs the Go race tests, the TypeScript suites and the repository tool tests. `lint` runs the dependency gate and the Go, TypeScript, workflow and shell checks. golangci-lint runs every linter on both Go modules, the server and the Caddy module, except the few that `.golangci.yml` turns off, each with its reason. CI jobs call the same `lint:*` and `test:*` tasks, and the developer setup job fails if CI skips one, so both run one list of checks. `mise tasks` lists all tasks.
 
 `mise run build` embeds the production web client in `bin/nylzo` and injects the same build identity into Go and Vite. Untagged and modified checkouts identify themselves as development builds. See [versioning](https://github.com/misaon/nylzo/wiki/Releasing#one-source-of-version-identity).
 
+[web/.browserslistrc](https://github.com/misaon/nylzo/blob/main/web/.browserslistrc) defines the supported browsers as `baseline newly available`, resolved from the Baseline data pinned in the web lockfile. Vite derives the client's JavaScript and CSS build targets from it.
+
 ## Which CI checks run?
 
-CI selects test and build jobs from changed paths on pull requests and pushes to `main`. [dorny/paths-filter](https://github.com/dorny/paths-filter) reads the Git diff, including deleted paths and both sides of renames. Every run validates the Wiki links and the routing rules, then reports its selected jobs in the Actions summary.
+CI selects test and build jobs from changed paths on pull requests and pushes to `main`. `tools/ci-plan.mts` reads the Git diff against the base commit, including deleted paths and both sides of renames; an unknown base selects full verification. Every run validates the Wiki links and the routing rules, then reports its selected jobs in the Actions summary.
 
 | Change                                                                                                   | Checks                                                                          |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -49,6 +51,8 @@ CI selects test and build jobs from changed paths on pull requests and pushes to
 | Protocol, vectors, either cryptographic core, dependencies, CI, toolchain, build tools, or unknown paths | Full verification                                                               |
 
 Code, build, configuration, and dependency changes also run the required SCA job against both lockfiles, including known-malware and license checks. It retains raw findings and import evidence; exact non-affected findings have a bounded VEX assessment. See [security control policies](https://github.com/misaon/nylzo/wiki/Security-controls).
+
+A pull request that changes only `.github/CHANGELOG.md` and `.release-please-manifest.json`, which is what the release PR does, gets the documentation checks. Merging it pushes to `main`, and that push runs full verification, which the release tag requires.
 
 Every pull request also runs all three CodeQL analyses. The repository requires CodeQL results before merge; skipping them leaves even a documentation-only PR blocked. On pushes to `main`, CodeQL runs only for the affected languages.
 
@@ -74,7 +78,7 @@ go run ./cmd/nylzo-vectors -out spec/vectors.json
 
 The Go generator and TypeScript implementation must agree with the committed vectors. The largest RFC 7914 scrypt vector needs 1 GiB of memory. TypeScript runs it with `NYLZO_HEAVY_TESTS=1`, enabled in CI. `go test -short` skips its recalculation in the core; the vector generator still computes it.
 
-The web app and ESLint use the TypeScript version in [web/package.json](https://github.com/misaon/nylzo/blob/main/web/package.json) for tool compatibility; the core and browser tests pin theirs separately. Use the checked-in package manager and lockfile rather than updating tools implicitly.
+Bun runs all project JavaScript and TypeScript tools. Oxlint provides type-aware linting; Oxfmt formats the web and automation workspaces, including Svelte and Tailwind classes. Native TypeScript 7 checks the core, browser tests, automation, and the Svelte app through `svelte-check --tsgo`. Svelte still requires TypeScript 6 alongside its native TypeScript 7 alias for the compiler API. See [the Bun toolchain](https://github.com/misaon/nylzo/wiki/Bun-toolchain) for the compatibility boundaries and lint policy.
 
 ## Section links
 
