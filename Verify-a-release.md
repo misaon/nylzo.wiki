@@ -1,16 +1,37 @@
 # Verify a release
 
-Use only [misaon/nylzo releases](https://github.com/misaon/nylzo/releases), `ghcr.io/misaon/nylzo` and `ghcr.io/misaon/nylzo-caddy`. Published release tags and assets are immutable. The examples verify the latest release; set `tag` to another stable version from the releases page if you need one:
+Install the CLI with [Homebrew or Scoop](https://github.com/misaon/nylzo/wiki/CLI#install). This page shows how to check what they installed, and how to verify the release archives and container images that servers run.
+
+Use only [misaon/homebrew-nylzo](https://github.com/misaon/homebrew-nylzo), [misaon/nylzo releases](https://github.com/misaon/nylzo/releases), `ghcr.io/misaon/nylzo` and `ghcr.io/misaon/nylzo-caddy`. Published release tags and assets are immutable. The examples verify the latest release; set `tag` to another stable version from the releases page if you need one:
 
 ```sh
 tag=$(gh release view --repo misaon/nylzo --json tagName --jq .tagName)
 ```
 
-Install [GitHub CLI](https://cli.github.com/) and [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) from their official sources. Choose the archive for your platform: `linux`, `darwin` (macOS), or `windows`; architecture `amd64` (x64) or `arm64`. Windows archives are ZIP files; Linux and macOS use `tar.gz`.
+Install [GitHub CLI](https://cli.github.com/) and [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) from their official sources.
+
+## Verify a Homebrew or Scoop install
+
+The formula and the manifest pin the SHA-256 hash of each archive, and Homebrew and Scoop refuse a download that does not match. To check the build provenance of the archive you installed on macOS or Linux:
+
+```sh
+brew fetch --formula misaon/nylzo/nylzo
+gh attestation verify "$(brew --cache --formula misaon/nylzo/nylzo)" --repo misaon/nylzo \
+  --signer-workflow misaon/nylzo/.github/workflows/release.yml \
+  --source-ref "refs/tags/v$(nylzo version)" --deny-self-hosted-runners
+```
+
+On Windows, Scoop keeps the archive in its cache, by default under `scoop\cache` in your profile:
+
+```powershell
+$version = nylzo version
+$archive = Get-ChildItem -Path "$env:USERPROFILE\scoop\cache" -Filter "nylzo#$version#*" | Select-Object -First 1
+gh attestation verify $archive.FullName --repo misaon/nylzo --signer-workflow misaon/nylzo/.github/workflows/release.yml --source-ref "refs/tags/v$version" --deny-self-hosted-runners
+```
 
 ## Download and verify an archive
 
-This example selects Linux x64:
+Homebrew, Scoop and servers download these archives. The macOS and Windows binaries carry no Apple notarization or Authenticode signature, and macOS refuses to run a binary from an archive that a browser downloaded, so install the CLI with a package manager on a desktop. Choose the archive for your platform: `linux`, `darwin` (macOS), or `windows`; architecture `amd64` (x64) or `arm64`. Windows archives are ZIP files; Linux and macOS use `tar.gz`. This example selects Linux x64:
 
 ```sh
 archive="nylzo_${tag#v}_linux_amd64.tar.gz"
@@ -28,6 +49,17 @@ gh attestation verify "$archive" --repo misaon/nylzo \
 ```
 
 Verify the signature **before** trusting the checksums, and require all checks to succeed before extracting or running the binary. Releases that ship Caddy list its Linux archives, `nylzo-caddy_<version>_linux_amd64.tar.gz` and `_arm64`, in the same signed `checksums.txt`; verify them the same way. So is `nylzo-host_<version>.tar`, the Hetzner Flatcar host configuration. On macOS without `sha256sum`, calculate `shasum -a 256 "$archive"` and compare its full value with that archive's entry in the signature-verified manifest. On Windows, use `Get-FileHash -Algorithm SHA256` for the same comparison.
+
+A release that lists `nylzo_<version>.intoto.jsonl` also carries its build provenance as a file, one Sigstore bundle per line: the first covers every file in `checksums.txt`, the second the [dependency evidence](#verify-dependency-evidence). `gh` checks it without the attestations API:
+
+```sh
+gh release download "$tag" --repo misaon/nylzo --pattern "nylzo_${tag#v}.intoto.jsonl"
+gh attestation verify "$archive" --repo misaon/nylzo --bundle "nylzo_${tag#v}.intoto.jsonl" \
+  --signer-workflow misaon/nylzo/.github/workflows/release.yml \
+  --source-ref "refs/tags/${tag}" --deny-self-hosted-runners
+```
+
+With `--bundle`, `gh` compares `--repo` only with the repository name recorded in the signing certificate, so it cannot detect a later rename or transfer. The API-backed command above can, and it is the only option for releases without the file.
 
 Each release includes per-archive SPDX SBOMs. [Versioning and releases](https://github.com/misaon/nylzo/wiki/Releasing) explains the version, source commit, source date, and modified-source flag embedded in the CLI, server, and web client.
 
@@ -117,7 +149,7 @@ mise run release:verify
 mise run release:verify-image
 ```
 
-Review repository tasks before trusting them. `release:verify` verifies the published manifest signature, rebuilds all six archives, the Caddy archives and the embedded client, and compares their hashes. `release:verify-image` compares the binaries in both images with that rebuild. It skips SBOM generation; verify downloaded SBOMs against the signed manifest separately.
+Review repository tasks before trusting them. `release:verify` verifies the published manifest signature, rebuilds all six archives, the Caddy archives and the embedded client, and compares their hashes. From the first release that ships `nylzo_<version>.intoto.jsonl`, it also verifies every rebuilt archive and the host bundle against that provenance. `release:verify-image` compares the binaries in both images with that rebuild. It skips SBOM generation; verify downloaded SBOMs against the signed manifest separately.
 
 `release:verify-image` requires Docker. It verifies the image signature and provenance, then compares both Linux image binaries with the local rebuild.
 

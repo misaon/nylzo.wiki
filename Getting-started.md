@@ -12,7 +12,7 @@ A message link is a bearer secret. Keep real links and passphrases out of public
 
 ## Use the CLI
 
-[Download and verify](https://github.com/misaon/nylzo/wiki/Verify-a-release) the archive for your operating system and architecture, then extract it. The binary includes both the CLI and the web client. Run `nylzo` for help and `nylzo version --json` for its build identity.
+Install `nylzo` with Homebrew on macOS and Linux or with Scoop on Windows, as the [CLI guide](https://github.com/misaon/nylzo/wiki/CLI#install) shows. The binary includes both the CLI and the web client. Run `nylzo` for help and `nylzo version --json` for its build identity.
 
 The [CLI guide](https://github.com/misaon/nylzo/wiki/CLI) covers creating and reading messages, attachments, private input files, cancellation, abuse reports, and `verify-client`. Use private input files or hidden prompts for secrets; keep links and passphrases out of command arguments.
 

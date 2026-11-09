@@ -27,7 +27,7 @@ Your browser does not send the part of the link after `#` to the server. The pag
 
 ## Use the local client
 
-Install a [verified release](https://github.com/misaon/nylzo/wiki/Verify-a-release) of `nylzo`.
+Install `nylzo` with [Homebrew or Scoop](https://github.com/misaon/nylzo/wiki/CLI#install).
 
 To write a message:
 
