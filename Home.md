@@ -1,32 +1,41 @@
 # Nylzo documentation
 
-Nylzo shares text and files through links with an expiry and an open limit. The browser or CLI encrypts the content before uploading it; the link carries the decryption secret in its URL fragment.
+Nylzo sends text and files through a link that expires after a set time or a set number of opens. The browser or the CLI encrypts the message before it leaves the device, and the decryption key travels only in the link.
 
-## Start here
+These pages describe the current code on `main`. A deployed version comes with the documentation in its [source tag](https://github.com/misaon/nylzo/tags).
 
-| You want to…                | Read                                                                               |
-| --------------------------- | ---------------------------------------------------------------------------------- |
-| Create your first link      | [Getting started](https://github.com/misaon/nylzo/wiki/Getting-started)            |
-| Install the CLI             | [CLI guide](https://github.com/misaon/nylzo/wiki/CLI#install)                                                 |
-| Verify what you installed   | [Verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release)          |
-| Work from a terminal        | [CLI guide](https://github.com/misaon/nylzo/wiki/CLI)                                                         |
-| Run your own instance       | [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting), then [operations](https://github.com/misaon/nylzo/wiki/Operations)    |
-| Understand the limits       | [Security model](https://github.com/misaon/nylzo/wiki/Security-model)                                         |
-| Keep the server out         | [Verified clients](https://github.com/misaon/nylzo/wiki/Verified-clients)                                     |
-| Change the code             | [Development](https://github.com/misaon/nylzo/wiki/Development) and [contributing](https://github.com/misaon/nylzo/wiki/Contributing) |
+## Use Nylzo
 
-## Reference
+- [Getting started](https://github.com/misaon/nylzo/wiki/Getting-started): send and open your first message.
+- [CLI](https://github.com/misaon/nylzo/wiki/CLI): install `nylzo` and use it from a terminal.
+- [Security model](https://github.com/misaon/nylzo/wiki/Security-model): what is protected, from whom, and where the protection ends.
+- [Verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release): check what you installed and use a verified local web client.
 
-- [Versioning and releases](https://github.com/misaon/nylzo/wiki/Releasing) and the [maintainer release checklist](https://github.com/misaon/nylzo/wiki/Release-checklist).
-- [Repository map](https://github.com/misaon/nylzo/wiki/Repository-map) and the [normative protocol](https://github.com/misaon/nylzo/wiki/Protocol).
-- [Repository governance](https://github.com/misaon/nylzo/wiki/Repository-governance), [security policy](https://github.com/misaon/nylzo/wiki/Security-policy), and [name and logo](https://github.com/misaon/nylzo/wiki/Name-and-logo).
-- [Release notes](https://github.com/misaon/nylzo/releases).
+## Run an instance
 
-These guides describe the current source on `main`. For a deployed version, use the documentation bundled with its [source tag](https://github.com/misaon/nylzo/tags).
+- [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting): run your own instance with Docker Compose.
+- [Hetzner and Flatcar](https://github.com/misaon/nylzo/wiki/Hetzner-Flatcar): the hardened profile that runs nylzo.com.
+- [Operations](https://github.com/misaon/nylzo/wiki/Operations): configuration, keys, monitoring and troubleshooting.
 
-Use [Issues](https://github.com/misaon/nylzo/issues) for bugs and [Discussions](https://github.com/misaon/nylzo/discussions) for questions. Report vulnerabilities [privately](https://github.com/misaon/nylzo/security/advisories/new).
+## Implement
 
-For maintainers: [publish the Wiki](https://github.com/misaon/nylzo/wiki/Publishing). For brand use: [name and logo](https://github.com/misaon/nylzo/wiki/Name-and-logo) and [asset formats](https://github.com/misaon/nylzo/wiki/Brand-assets).
+- [Protocol](https://github.com/misaon/nylzo/wiki/Protocol): the specification a compatible client or server follows.
+
+## Contribute
+
+- [Contributing](https://github.com/misaon/nylzo/wiki/Contributing): set up, build, test and send a pull request.
+- [Security policy](https://github.com/misaon/nylzo/wiki/Security-policy): report a vulnerability privately.
+- [Code of conduct](https://github.com/misaon/nylzo/wiki/Code-of-conduct)
+
+## Maintain
+
+- [Releasing](https://github.com/misaon/nylzo/wiki/Releasing): cut a release and publish this wiki.
+- [Repository security](https://github.com/misaon/nylzo/wiki/Repository-security): branch rules, required checks and dependency updates.
+- [Security assessment](https://github.com/misaon/nylzo/wiki/Security-assessment): the threat model.
+
+## Help
+
+Ask questions in [Discussions](https://github.com/misaon/nylzo/discussions) and report bugs in [Issues](https://github.com/misaon/nylzo/issues). Report a vulnerability [privately](https://github.com/misaon/nylzo/security/advisories/new). For the name and logo, see [Brand](https://github.com/misaon/nylzo/wiki/Brand).
 
 ---
 

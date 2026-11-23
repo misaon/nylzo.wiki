@@ -1,129 +1,143 @@
-# Operating Nylzo
+# Operations
 
-For a deployment with TLS, start with [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting). This reference covers the server configuration, SQLite database, and file storage.
+This reference helps whoever runs a Nylzo server configure, monitor and troubleshoot it. For a first deployment start with [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting) or [Hetzner and Flatcar](https://github.com/misaon/nylzo/wiki/Hetzner-Flatcar).
 
-## Start a local server
+## What the server needs
 
-`mise run dev` provisions development keys automatically. To configure a server manually after `mise run build`, generate a pepper and an operator reporting key:
+`nylzo serve` refuses to start unless all of these hold:
 
-```sh
-umask 077 && openssl rand -hex 32 > "$HOME/nylzo-pepper"
-export NYLZO_PEPPER_FILE="$HOME/nylzo-pepper"
-bin/nylzo report-key --key-file "$HOME/nylzo-report-key"
-```
+- It runs on Linux from a build with `GOEXPERIMENT=runtimesecret` for linux/amd64 or linux/arm64, which erases request keys from memory. Release builds are.
+- The data and epoch directories lie on ext4 without `data=journal`, XFS or tmpfs, where an overwrite lands in place.
+- It can lock its memory: `LimitMEMLOCK=infinity` in systemd, `--ulimit memlock=-1:-1` in Docker, `ulimits: memlock: -1` in Compose, or `CAP_IPC_LOCK` outside a user namespace.
+- `NYLZO_PEPPER_FILE` is set, and a directory named in `NYLZO_EPOCH_DIR` exists.
+- No swap is active while the epoch directory is on a tmpfs, unless the tmpfs has `noswap`.
 
-Set `NYLZO_REPORT_KEY` to the public value printed by `report-key`, then run:
-
-```sh
-bin/nylzo serve
-curl -fsS http://localhost:8080/api/v1/instance
-```
-
-Store the pepper securely; the server reads it only from a file that group and others cannot read. Losing it makes existing tokens unverifiable and live messages inaccessible. The reporting **private** key belongs on the operator's workstation, outside the server. `report-key` creates it with mode 0600 and refuses to overwrite an existing file.
-
-The server listens on `127.0.0.1:8080` over plain HTTP and stores `nylzo.db` and `blobs/` in `./data`. Set `NYLZO_LISTEN=:8080` for a container or remote proxy and terminate TLS at a trusted proxy. The server warns with `plain-http-listener` outside loopback. The server needs Linux with the data directory on ext4 (`data=ordered` or `data=writeback`), XFS or tmpfs, which overwrite a file in place, so a deletion leaves no readable copy; it refuses btrfs, ZFS, overlayfs, network file systems and every system other than Linux. `serve` also locks its memory against swap and refuses a finite memlock limit, which would let it start and then fail under load: `LimitMEMLOCK=infinity` in a systemd unit, `docker run --ulimit memlock=-1:-1` or `ulimits: memlock: -1` in Compose, or `CAP_IPC_LOCK`. It also refuses a binary built without `GOEXPERIMENT=runtimesecret` for linux/amd64 or linux/arm64, since only that build erases request keys from memory after use; the release binaries and images are built that way. On a development machine, macOS included, `NYLZO_ALLOW_UNERASABLE_STORAGE=1`, `NYLZO_ALLOW_SWAP=1` and `NYLZO_ALLOW_UNERASED_MEMORY=1` start it anyway; `mise run dev` sets all three. On Windows use WSL.
-
-The web client must be built before the Go binary to embed it. `mise run build` does both. Without the client in `internal/server/web/dist`, the server embeds a placeholder page.
+A systemd unit also needs `LimitCORE=0`. The server speaks plain HTTP: put a TLS proxy in front and name it in `NYLZO_TRUSTED_PROXIES`.
 
 ## Configuration
 
-| Variable                                                                         | Default                 | Meaning                                                                                                                                                                                       |
-| -------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NYLZO_PEPPER_FILE` | Required by `serve` | File with the pepper, 32 bytes in hex or base64url, such as a Docker secret; mode 600 or 400; a trailing newline is ignored and an all-equal-byte value is rejected. `NYLZO_PEPPER` in the environment is refused |
-| `NYLZO_PEPPER_PREVIOUS_FILE` | Empty | File with the previous pepper during rotation; retain it for seven days so live tokens can still be verified. `NYLZO_PEPPER_PREVIOUS` is refused |
-| `NYLZO_ALLOW_SWAP` | Empty | `1` starts `serve` without locking its memory; for a development machine only |
-| `NYLZO_ALLOW_UNERASABLE_STORAGE` | Empty | `1` starts on a file system that may keep overwritten data; for a development machine only |
-| `NYLZO_ALLOW_UNERASED_MEMORY` | Empty | `1` starts `serve` from a build that does not erase request keys from memory; for a development machine only |
-| `NYLZO_REPORT_KEY`                                                               | Required by `serve`     | Operator public key for sealed abuse reports; generated with `nylzo report-key`                                                                                                               |
-| `NYLZO_LISTEN`, `PORT`                                                           | `127.0.0.1:8080`        | Listener address; a hosting platform's `PORT` means listening on all interfaces                                                                                                               |
-| `NYLZO_DATA_DIR`                                                                 | `data`                  | SQLite, blobs, and reports; the filesystem must support hard links and directory fsync                                                                                                        |
-| `NYLZO_EPOCH_DIR`                                                                | `$NYLZO_DATA_DIR/epoch` | The epoch seed of cryptographic expiry; see [Expiry keys](#expiry-keys)                                                                                                                       |
-| `NYLZO_TRUSTED_PROXIES`                                                          | Empty                   | Proxy CIDRs allowed to supply `X-Forwarded-For`                                                                                                                                               |
-| `NYLZO_PROXY_MODE`                                                               | Empty                   | `scaleway` reads a single `X-Real-IP`, subject to the trust rules below                                                                                                                       |
-| `NYLZO_SWEEP_INTERVAL`                                                           | `5m`                    | Built-in cleanup interval; `0` disables it, negative values are invalid                                                                                                                       |
-| `NYLZO_MAX_STREAMS`                                                              | `256`                   | Maximum concurrent claim/blob streams; overflow returns 503 with `Retry-After: 5` without consuming an open                                                                                   |
-| `NYLZO_MIN_FREE_BYTES`                                                           | `1073741824`            | Reserved disk space (1 GiB) after pending uploads; `0` disables the check                                                                                                                     |
-| `NYLZO_MAX_FILE_BYTES`                                                           | `5242880`               | File limit; may only be lowered from the protocol maximum                                                                                                                                     |
-| `NYLZO_MAX_TTL`, `NYLZO_DEFAULT_TTL`                                             | `168h`, `24h`           | Maximum/default expiration; allowed range is 60 seconds to seven days                                                                                                                         |
-| `NYLZO_MAX_OPENS`                                                                | `10`                    | Maximum permitted opens, capped at 100                                                                                                                                                        |
-| `NYLZO_RATE_CREATE_HOUR`, `NYLZO_RATE_CREATE_DAY`, `NYLZO_RATE_CREATE_BYTES_DAY` | `20`, `100`, `50000000` | Creation limits per source address bucket; `0` disables the corresponding limit                                                                                                               |
-| `NYLZO_RATE_COARSE_MULTIPLIER`                                                   | `5`                     | Multiplier for coarse address buckets; `0` disables coarse limits                                                                                                                             |
-| `NYLZO_RATE_READ_HOUR`                                                           | `300`                   | Metadata, claim, blob, ack, burn, cancel and status per source bucket                                                                                                                                            |
-| `NYLZO_RATE_READ_BYTES_HOUR`                                                           | `268435456`             | Object bytes of claims and downloads per source bucket and hour; 0 or at least the largest object                                                                                                                                            |
-| `NYLZO_RATE_ABUSE_HOUR`                                                          | `5`                     | Abuse reports per source bucket                                                                                                                                                               |
-| `NYLZO_RATE_SOURCE_RPS`, `NYLZO_RATE_SOURCE_BURST`                               | `10`, `20`              | In-memory source token bucket for `/api/*`                                                                                                                                                    |
-| `NYLZO_RATE_BUCKET_RPS`, `NYLZO_RATE_BUCKET_BURST`                               | `500`, `1000`           | Instance-wide in-memory token bucket for `/api/*`, shared fairly among /24 and /48 ranges when under half full                                                                                                                                           |
-| `NYLZO_GLOBAL_DAILY_CREATES`                                                     | `0`                     | Global daily creation cap; `0` disables it. Proof of work starts at 50%; 100% returns 503. Each /24 or /48 may take a twentieth a day and each /16 or /32 a fifth, at least 10. It also sizes the abuse report files                                                                                                    |
-| `NYLZO_OPERATOR`, `NYLZO_CONTACT`, `NYLZO_HOSTING`                               | Empty                   | Transparency-page operator, email or HTTPS contact, and hosting description; a Caddy front needs the same `NYLZO_CONTACT`, because every page's `Connection-Allowlist` admits the contact; each is at most 200 bytes without control characters                                                             |
-| `NYLZO_PUBLIC_URL`                                                               | Empty                   | Public origin for canonical URLs, language links, social previews, and sitemap; HTTPS, lowercase host, optional port, no path or trailing slash. HTTP is accepted only for localhost/loopback |
-| `NYLZO_POW_DIFFICULTY`, `NYLZO_POW_CONCURRENCY`                                  | `4`, `4`                | Proof-of-work difficulty (maximum 8) and concurrent verification (maximum 4); each verification uses 16 MiB                                                                                   |
+A source is an IPv4 address or IPv6 /64, a range an IPv4 /24 or IPv6 /48. Durations take seconds or values such as `24h`. See [config.go](https://github.com/misaon/nylzo/blob/main/internal/server/config/config.go).
 
-## Proxy trust and limits
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `NYLZO_PEPPER_FILE` | required | Pepper file, 32 bytes in hex or base64url, mode 600 or 400 |
+| `NYLZO_PEPPER_PREVIOUS_FILE` | unset | Previous pepper during a [rotation](#rotate-the-pepper) |
+| `NYLZO_LISTEN` | `127.0.0.1:8080` | Listen address; without it, a platform's `PORT` means `:PORT` |
+| `NYLZO_DATA_DIR` | `data` | `nylzo.db`, `admin.db` and `blobs/`; use an absolute path |
+| `NYLZO_EPOCH_DIR` | `$NYLZO_DATA_DIR/epoch` | Epoch seed; put it on a tmpfs |
+| `NYLZO_PUBLIC_URL` | unset | Public origin such as `https://nylzo.example` |
+| `NYLZO_TRUSTED_PROXIES` | unset | Proxy addresses or CIDRs allowed to set `X-Forwarded-For` |
+| `NYLZO_EDGE_REPORTS` | off | `1` only behind Nylzo's Caddy, which reports visits |
+| `NYLZO_OPERATOR`, `NYLZO_CONTACT`, `NYLZO_HOSTING` | unset | Transparency page, up to 200 bytes each; contact is one e-mail or `https://` address, the same for Caddy |
+| `NYLZO_GLOBAL_DAILY_CREATES` | `0` (off) | Messages per UTC day. Past half the cap proof of work rises, and at the cap creation answers 503. A range may take a twentieth, an IPv4 /16 or IPv6 /32 a fifth |
+| `NYLZO_MAX_TTL`, `NYLZO_DEFAULT_TTL` | `168h`, `24h` | Longest and default lifetime, 60 seconds to seven days |
+| `NYLZO_MAX_OPENS` | `10` | Opens per message, up to 100 |
+| `NYLZO_MAX_FILE_BYTES` | `5242880` | Attachment limit; can only go lower |
+| `NYLZO_RATE_CREATE_HOUR`, `NYLZO_RATE_CREATE_DAY`, `NYLZO_RATE_CREATE_BYTES_DAY` | `20`, `100`, `50000000` | Creations per source; `0` turns one off |
+| `NYLZO_RATE_READ_HOUR`, `NYLZO_RATE_READ_BYTES_HOUR` | `300`, `268435456` | Message requests and bytes read per source and hour |
+| `NYLZO_RATE_COARSE_MULTIPLIER` | `5` | Range limits as a multiple of source limits; `0` turns them off |
+| `NYLZO_RATE_SOURCE_RPS`, `NYLZO_RATE_SOURCE_BURST` | `10`, `20` | API requests per source |
+| `NYLZO_RATE_BUCKET_RPS`, `NYLZO_RATE_BUCKET_BURST` | `500`, `1000` | API requests for the instance |
+| `NYLZO_POW_DIFFICULTY`, `NYLZO_POW_CONCURRENCY` | `4`, `4` | Proof-of-work difficulty (0 to 7) and parallel checks (1 to 4, 16 MiB each) |
+| `NYLZO_MAX_STREAMS` | `256` | Concurrent uploads and downloads, up to 1024 |
+| `NYLZO_MIN_FREE_BYTES` | `1073741824` | Free disk to keep; below it creation stops |
+| `NYLZO_SWEEP_INTERVAL` | `5m` | Cleanup interval; `0` leaves cleanup to `sweep-once` |
+| `NYLZO_ALLOW_SWAP`, `NYLZO_ALLOW_UNERASABLE_STORAGE`, `NYLZO_ALLOW_UNERASED_MEMORY` | unset | `1` skips a start check, on development machines only |
+| `GOMEMLIMIT` | `192MiB` | Go memory limit; set about half the container's memory |
 
-Configure `NYLZO_TRUSTED_PROXIES` or `NYLZO_PROXY_MODE` behind a reverse proxy. Otherwise clients share the proxy's address bucket. The server counts `forwarded-header-ignored` warnings and writes them with the hourly counts, naming only the ignored header. This can also be triggered by a client sending forwarding headers outside a trusted proxy.
+## Operator commands
 
-In `scaleway` mode, `X-Real-IP` must occur exactly once. With `NYLZO_TRUSTED_PROXIES`, the connection must match one of those CIDRs; without it, only loopback, link-local, private, and CGNAT source addresses are accepted. Use this mode only when every request passes through the intended ingress.
+Run them on the server host with the same environment as `serve`.
 
-Source buckets use IPv4 /32 or IPv6 /64; coarse buckets use /24 or /48. A request rejected by a source creation limit does not count toward the coarse limit. A coarse API token bucket has half the instance capacity, and while the instance bucket is under half full each /24 or /48 gets its share of it, the rate divided by the active ranges plus one, also when the ranges outnumber the requests per second. One source can hold at most two streaming slots; one coarse range can hold at most four. Every 64 KiB of an upload or download must move within 14 seconds, so a client that stops reading or sending loses its slot within seconds.
+| Command | What it does |
+| --- | --- |
+| `store-check` | Says, without writing, whether this build opens, upgrades or refuses the data; exits 1 where `serve` would refuse. Run it before every upgrade |
+| `sweep-once` | One cleanup run for an external scheduler; upgrade it together with `serve` |
+| `takedown` | Removes the messages whose ids it reads one per line from stdin; readers see them as deleted. A line that is not an id rejects the whole input |
+| `admin-enroll`, `admin-passkeys`, `admin-reset` | Manage the [admin area](#admin-area) |
 
-Address-based limits are in memory, keyed with a random key that the process draws at start and again every UTC day; every minute it drops buckets that no longer limit anything. Addresses are not stored in the database, backups, logs, or pepper. These limits apply per process and reset on restart. The global daily cap, proof of work, passphrase backoff, and per-message abuse-report cap are persisted and shared between instances using the database.
+## Keys
 
-The daily cap reserves space atomically after proof of work and releases it on failure. A 503 may recommend retrying in 60 seconds while uploads hold reservations, including reservations left by a crashed process; that can continue until the UTC day ends. When stored messages fill the cap, the response recommends waiting until the next day. Proof-of-work challenges can be used only once.
+The pepper is a 32-byte server secret that seals stored records and derives passphrase-check keys. Losing it closes every stored message. A leaked pepper plus a copy of the data allows offline passphrase guessing.
 
-## Storage, memory, and cleanup
+The epoch seed is the file `seed` in `NYLZO_EPOCH_DIR`. `serve` starts a generation from fresh entropy every hour and moves every generation forward each minute, so the seed needs no rotation. After a message's deadline, the server can no longer produce its key share. If the file is lost, `serve` starts a new one and every live message ends.
 
-Use a local ext4 (`data=ordered` or `data=writeback`), XFS or tmpfs file system on Linux. A deleted message is erased by overwriting a 4 KiB block at the start of its blob file where it lies, so file systems that write changes to new blocks (btrfs, ZFS, F2FS), overlay and network file systems are refused. So is ext4 that journals file data, whether through `data=journal` in the mount options, the superblock default (`tune2fs -o journal_data`) or `chattr +j` on the data directory, a blob directory or a file, and tmpfs while swap is active. Put the data directory on a Docker volume or bind mount, never in a container's writable layer. `serve`, `sweep-once` and `takedown` check this at start. Keep the data directory private and outside shared locations.
+### Rotate the pepper
 
-Database files, including WAL and SHM files, are created with mode 0600. At startup, the server checks ownership and permissions of the data directory, database, blobs, and reports. It narrows its own files/directories to 0600/0700 and logs `permissions-narrowed`. It rejects foreign ownership or symbolic links. Pepper files readable by the group or others are rejected. SQLite uses `secure_delete` and checkpoints each transaction. The WAL file keeps its size and is never deleted, and after every deletion and sweep the server overwrites all of its frames with zero pages from the `wal_scrub` table, so neither the WAL nor free disk space keeps an older version of a row. This adds disk synchronizations. Do not open the database with another SQLite client while the server runs; a client without persistent WAL mode deletes the WAL when it closes.
+1. Keep the current pepper as the previous one and point `NYLZO_PEPPER_PREVIOUS_FILE` at it.
+2. Write a new pepper to `NYLZO_PEPPER_FILE`. If `serve` says both share a `pepper_id`, generate it again.
+3. Restart. `serve` reseals every record with the new pepper and logs `rows-sealed`.
+4. After seven days, the longest a message lives, remove the previous pepper and restart.
 
-Without an explicit `GOMEMLIMIT`, `serve` sets a soft Go memory limit of 192 MiB for a 256 MB container; set `GOMEMLIMIT` to about half of a larger container's memory limit, as the Hetzner profile does with 512 MiB of 1 GiB, because `serve` locks every page it touches and never returns one to the system, and SQLite allocates outside that limit. SQLite's cache is outside that limit and is limited to 512 KiB per connection. Cleartext HTTP/2 buffers at most 64 KiB of unread request data per stream and 1 MiB per connection. On Linux, `serve`, `sweep-once`, and `takedown` disable core dumps and restrict memory inspection by other processes of the same user, and `serve` locks its memory against swap (see above for the memlock limit). Every API request runs in the secret mode of Go's `runtime/secret`, which the release build enables. The deployment profiles also forbid core dumps (`ulimit core=0`); a systemd unit that runs `nylzo serve` directly needs `LimitCORE=0`.
+In Compose, add a second secret, run `sudo mv secrets/pepper secrets/pepper.previous`, create a new pepper as in [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting#prepare-the-host) and run `docker compose up -d`:
 
-Cleanup runs every five minutes. For an external scheduler, set `NYLZO_SWEEP_INTERVAL=0` and run:
-
-```sh
-bin/nylzo sweep-once
+```yaml
+services:
+  nylzo:
+    environment:
+      NYLZO_PEPPER_PREVIOUS_FILE: /run/secrets/nylzo_pepper_previous
+    secrets: [nylzo_pepper, nylzo_pepper_previous]
+secrets:
+  nylzo_pepper_previous:
+    file: ./secrets/pepper.previous
 ```
 
-Use an absolute `NYLZO_DATA_DIR`. `sweep-once` needs an existing database and blob directory, does not create them, and does not need the pepper. Upgrade the server before upgrading a separately scheduled cleanup image.
+## Logs
 
-## Expiry keys
+The server writes JSON lines to stderr with timestamps rounded to the minute, and no line per request. Every hour it writes one `requests` line per method, route and status with a count, and its error counts, which can lag up to two hours. It never logs message ids, paths, client addresses, `Authorization` or `X-Nylzo-*` headers, or bodies.
 
-A version 2 message opens only with a key share that the server computes from the epoch key of the hour in which the message expires. Every hour the server derives the next seed, overwrites the seed file in place and keeps nothing older. Once the hour after a message's expiry hour has passed, nothing on the server can produce its share again. A copy of the server taken after that hour, or earlier without the seed file, then opens nothing of the message, even with the link. A copy that holds the seed does: a disk image or backup taken while a message lived opens it later together with its link ([protocol §5.6](https://github.com/misaon/nylzo/wiki/Protocol#56-expiry-shares)).
+Keep every proxy, CDN and tracing agent in front of Nylzo from recording headers or paths. With the link, a logged `X-Nylzo-Lease` downloads a message without spending an open. `serve` refuses `GODEBUG=http2debug=1` or `=2`.
 
-- The seed is the 4096-byte file `seed` in `NYLZO_EPOCH_DIR`. `serve` creates it in a directory that holds none and logs `epoch-seed-created`; `sweep-once` moves it forward to the current hour but never creates one. A process locks the file while it uses it.
-- The file must belong to the user that runs nylzo with mode 0600 or 0400, and neither it nor the directory may be a symbolic link. `serve` narrows the directory to 0700 and refuses to start otherwise.
-- When `NYLZO_EPOCH_DIR` names a directory that does not exist, `serve` refuses to start, because an epoch volume that failed to mount looks the same. Without the variable the seed lives in `epoch` inside the data directory, which `serve` creates.
-- `blobs/tmp` holds a pool of empty files that uploads write into, so a file's birth time never dates an upload: between 1024 and 65536 of them, sized from `NYLZO_GLOBAL_DAILY_CREATES`, the sweep interval and the longest TTL. The first start creates the whole pool, and every sweep adds a batch and removes random ones above the size. At most 16 file operations per process run at once.
-- The directory must be on a file system that overwrites in place: ext4 with `data=ordered` or `data=writeback`, XFS or tmpfs on Linux. The server refuses any other. `NYLZO_ALLOW_UNERASABLE_STORAGE=1` skips the check on a development machine and logs `storage-not-erasable`.
-- Never back up, snapshot or restore the seed. A copy of it, together with a link and a copy of the message, opens any message that expires after the copy was taken; a restored older seed does the same for every message that expired since. Leave the epoch directory out of volume and host backups.
-- Recommended: a tmpfs, such as a directory under `/run` that belongs to the user that runs nylzo, with mode 0700. No disk image or backup then holds the seed. The cost is that a host reboot ends every live message, as a lost seed does; restarting or updating the server keeps them as long as the directory stays. A tmpfs page can go to swap, so run such a host without swap or with encrypted swap. The default inside the data directory survives reboots, and every disk image or backup of the data directory holds the seed. The Hetzner profile keeps the seed in `/run/nylzo-epoch`.
-- If the seed file is lost, `serve` starts a new ratchet and logs `epoch-seed-created`. Every live message then ends: its next open answers that the message was deleted. New messages work at once. A damaged seed file stops the server with an error instead; remove it only if you accept that the live messages end.
+## Monitoring and alerts
 
-## Logging and upgrades
+- Probe `https://your-domain/healthz`; it answers during maintenance too.
+- Run `nylzo verify-client --server https://your-domain` with the CLI of the running release to check the served web client against the signed release.
+- Alert on low disk space and the events marked in [Troubleshooting](#troubleshooting).
 
-The server writes no line per request. At the start of an hour, once a window of at least an hour has passed, it writes one `requests` line per method, route pattern and status with the count of that window, so neither line timestamps nor line order reveal when a request ended or how long it took. The message routes count together as `message` by status class. Errors about requests and messages, a full disk included, are counted and written with the same lines, so they can appear up to two hours late, and the counts of the last window before a restart are lost. Methods the server does not route appear as `OTHER`. Latency and response sizes are never logged. Logs omit message IDs, raw paths, blob paths, Authorization and `X-Nylzo-*` headers, bodies, and client addresses. Storage failures log only the operation and system error, while internal HTTP-server errors use categories rather than raw error text. At very low traffic, the hourly count of creates may still correlate with an individual message.
+### Hetzner host readiness
 
-Burn and cancel persist the intended end state before deleting a blob. A later request or cleanup completes an interrupted operation. Expiration follows `expires_at`. A missing blob for a live message without an end state returns 500 rather than deleting the message or consuming an open. Cleanup runs at startup; orphaned-blob inspection is retried after failure. `sweep-once` returns a nonzero status if any cleanup step fails.
+Every two minutes a Hetzner host writes a report of seven booleans and the time, with no message data, keys or logs: `hostPolicy` (SELinux, kernel, firewall, isolation, encrypted volume), `services` (all units active), `diskReserve` (8 GiB free), `applicationUpdates` (no failed update, a check within 30 minutes), `osUpdates` (update-engine checked within 24 hours), `clock` (two of GitHub, Sigstore and Let's Encrypt agree within a minute) and `certificate` (valid 36 more hours, issued for at most seven days).
 
-Schema 7 stores hashed IDs and sealed message records with their expiry epoch, has the `wal_scrub` table and indexes the rate counters by their purge time; `serve`, `sweep-once` and `takedown` add that index to a database of Nylzo 0.3 to 0.8, keeping every message, and those releases still open the database afterwards. Nylzo 0.1 and 0.2 wrote schema 5. The first `serve` of a newer release on such a database deletes every message stored in it, because protocol version 2 cannot read them: it overwrites each blob file in full before it removes it, deletes the rows, overwrites the write-ahead log and then moves the database to schema 7. It logs one `store-upgraded` line, and an interrupted upgrade finishes on the next start. Tell your users before you upgrade that their open messages will be deleted and that older CLI versions must be updated. `sweep-once` refuses a schema 5 database, so upgrade the server first. The server and `sweep-once` refuse every other older or newer schema version and name it; schema 6 and versions below 5 come from development builds that no release used, and Nylzo does not convert them, so start such an instance with an empty data directory. Before you switch to a new release, run `nylzo store-check` from it with the same `NYLZO_DATA_DIR` and `NYLZO_EPOCH_DIR`. It opens the database in SQLite's immutable read-only mode, writes nothing, not even the log, and reports whether that release opens the store, upgrades it or refuses it, and what it finds in the epoch directory; it exits 1 where `serve` would refuse to start. The Hetzner updater runs it against the live data, mounted read-only, before it stops the running release. Stop old server processes before opening a database with a newer server, back up according to your retention policy, and do not downgrade a database. Historical token formats and retired passphrase profiles are not compatible; ask senders to create new links.
+The report stays on the host. Every five minutes the heartbeat posts to a dead-man's switch: its URL when every check passes and `URL/fail` otherwise.
 
-## Abuse reports and takedown
+1. Create a check at a service such as [healthchecks.io](https://healthchecks.io/), period 5 minutes, grace 10 minutes.
+2. Set `heartbeatUrl` in `site.json` before provisioning, or write it to `/etc/nylzo/heartbeat.url` (root, mode 600) and re-apply the host bundle.
+3. Stop `nylzo-host-status.timer` for 15 minutes, confirm the alert, and start it again.
 
-Reports are sealed to the operator's public key with HPKE (MLKEM768-X25519) and padded to a fixed size. The server cannot decrypt them. Daily UTC files are stored as `data/abuse/YYYY-MM-DD.sealed`; their timestamps are normalized to the start of the day. The server refuses to start while plaintext `.jsonl` reports from an unreleased development build remain in the data directory. Reports older than seven days are removed during cleanup and before new reports.
+When its variables are set, `monitor.yml` runs a CLI and a Chrome test against `NYLZO_MONITOR_URL` every hour (about 24 test messages a day each) and checks `NYLZO_MONITOR_DOMAIN`: CAA over DNSSEC, mail records, registrar locks, expiry and Certificate Transparency. GitHub schedules are best effort, so rely on the heartbeat for timely alerts.
 
-The reason is sanitized: controls become spaces, invisible formatting characters are removed, link fragments and long tokens are redacted, and length is capped. A decrypted report contains the UTC date, message ID, sanitized reason, good-faith declaration, and an optional contact email. Reports about ended messages are accepted but not stored. At most three reports per message are stored over its whole life; a valid additional submission receives `{"status":"limit"}`. One reporter can exhaust this message-wide allowance. The report files hold three reports for every message that 15 days of `NYLZO_GLOBAL_DAILY_CREATES` admit, which covers every report kept for 7 days about messages that live up to 7 days, and at least 64 MiB; the server logs `abuse-files-half-full` once a day past half, and an overflowing submission returns 503 and logs `abuse-file-full`. Process and remove those files to free space. `nylzo reports` prints every report that opens and names any damaged or partial one, exiting 1 in that case.
+## Admin area
 
-Decrypt on the operator's workstation, using the private key kept off the server and encrypted at rest, for example with [age](https://github.com/FiloSottile/age):
+`/admin` shows visit and message counts, server load and the clients refused in the last hour, to passkey holders.
 
-```sh
-nylzo reports --key-file <(age --decrypt "$HOME/nylzo-report-key.age") < abuse/2026-10-24.sealed
-```
+- `nylzo admin-enroll` prints a link that adds one passkey. Open it within 15 minutes in the browser that will hold the passkey; it works once. Without `NYLZO_PUBLIC_URL`, only a loopback listen address gives a working link.
+- `nylzo admin-passkeys` lists the passkeys, up to 8. Enroll a second device.
+- `nylzo admin-reset` removes every passkey and link and ends every session within a minute.
 
-Copy report files out of the server or container; never `docker cp` anything into the Nylzo container. On Docker 28 and older a compromised container can turn such a copy into a write to host files.
+Counting runs only while a passkey exists. `admin.db` keeps hourly counts for 15 days and daily counts for 400 days, without addresses. Behind Nylzo's Caddy, set `NYLZO_EDGE_REPORTS=1` or robots and scripts stay at zero. Mention the counting in your privacy policy.
 
-After review, place approved message IDs in a private file, one per line, and run `nylzo takedown < approved-ids.txt` on the server with the intended `NYLZO_DATA_DIR`. This removes the blob key and blob, leaving the row for cleanup after seven days; it cannot read the message. If any line is not a message ID, the command rejects the whole input. This includes links carrying a secret. It returns a result per ID without logging it to the server log. The recipient sees a deleted message; the sender sees that a recipient or the operator removed it, without an end time.
+## Backups
 
-Use a reporter's optional contact email only for acknowledgement and the moderation decision. Follow the terms and privacy policy published by the instance's operator.
+Never back up, snapshot or replicate the data directory (`nylzo.db` with its `-wal` and `-shm` files, `admin.db`, `blobs/`) or the epoch seed. A restored data directory brings back messages that were read, burned or expired, and a copy of the seed opens messages after their deadline. Turn off provider backups of their disk.
+
+Never open `nylzo.db` with another SQLite client while `serve` runs, and never point two servers at one data directory. Back up the deployment configuration, and on Hetzner the private operator directory. A pepper copy helps only while its data exists; keep it away from the server.
+
+## Troubleshooting
+
+| Log event or error | Meaning and fix |
+| --- | --- |
+| `epoch-seed-created` | New seed; live messages ended. Expected at the first start and after a reboot, otherwise alert |
+| `epoch-seed-on-disk` | The seed is not on a tmpfs; backups hold it. Move `NYLZO_EPOCH_DIR` |
+| `epoch-storage-not-erasable` | Swap came on. Turn it off (alert) |
+| `epoch-clock-behind` | The clock is behind the seed; new messages answer 503 until it catches up. A forward jump ends messages whose deadline it skips. Fix time sync |
+| `epoch-generation-replaced` | The clock ran more than 5 minutes behind the seed, so the messages created in the seed's current hour end as `lost`. Fix time sync (alert) |
+| `rows-unopenable` | No configured pepper opens some records. Check both pepper files (alert) |
+| `registration-pepper-missing` | A message needs the previous pepper. Restore `NYLZO_PEPPER_PREVIOUS_FILE` |
+| `blob-changed` | Something else wrote to `blobs/`, or the disk returns damaged data (alert) |
+| `disk-full` | Below `NYLZO_MIN_FREE_BYTES`; creation stops, reading continues (alert) |
+| `forwarded-header-ignored` | Forwarding headers came from outside `NYLZO_TRUSTED_PROXIES` |
+| "the data directory still holds an epoch directory" | `NYLZO_EPOCH_DIR` names another directory while the data directory still has `epoch`. Stop `serve`. To keep live messages of this release, copy `epoch/seed` into the empty `NYLZO_EPOCH_DIR`. Then `shred --zero --iterations=0 --remove=unlink` every file in `epoch` and remove it. Upgrading from 0.13? Follow [Self-hosting](https://github.com/misaon/nylzo/wiki/Self-hosting#from-013-to-014) |
+| "the seed file is damaged" | Moving it aside starts a new seed and ends every live message |
 
 ---
 

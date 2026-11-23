@@ -1,6 +1,8 @@
 # Nylzo CLI
 
-The same `nylzo` binary creates and reads messages, serves a verified web client on your computer, checks an instance's web client, and runs the server. Run `nylzo` for command help. This guide uses `https://nylzo.example` as a placeholder for your own instance.
+This page is for people who send and read Nylzo messages from a terminal. The examples use `https://nylzo.example` for your instance, such as `https://nylzo.com`. Commands that run a server are in [Operations](https://github.com/misaon/nylzo/wiki/Operations).
+
+`nylzo` lists the commands and `nylzo <command> -h` shows the flags of one.
 
 ## Install
 
@@ -17,71 +19,83 @@ scoop bucket add nylzo https://github.com/misaon/homebrew-nylzo
 scoop install nylzo/nylzo
 ```
 
-Upgrade with `brew upgrade nylzo` or `scoop update nylzo`; only the latest release receives security fixes. The formula and the manifest in [misaon/homebrew-nylzo](https://github.com/misaon/homebrew-nylzo) pin each release archive by its SHA-256 hash. Their workflow writes a new release there only after it has verified the release's signature and build provenance and installed it on macOS, Linux and Windows. [Verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release#verify-a-homebrew-or-scoop-install) shows how to check an install yourself.
+Update with `brew upgrade nylzo` or `scoop update nylzo`. Only the latest release receives security fixes. [Verify a release](https://github.com/misaon/nylzo/wiki/Verify-a-release#verify-a-homebrew-or-scoop-install) shows how to check what you installed.
 
-The macOS and Windows binaries carry no Apple notarization or Authenticode signature. macOS refuses to run a binary from an archive that a browser downloaded. Homebrew does not mark its downloads that way, and Scoop adds no Mark of the Web on Windows. To build from source instead, run `mise run build` in a checkout.
+The macOS and Windows binaries are not notarized or Authenticode-signed, and macOS refuses to run one from an archive a browser downloaded, so install through a package manager.
 
 ## Keep secrets out of arguments
 
-Pass message links, passphrases, and manage tokens through stdin, files, supported `NYLZO_*` variables, or hidden terminal prompts. Keep them out of command arguments, which can appear in process listings and shell history. Arguments resembling a secret-bearing link are rejected before any network request. Prefer private files over environment variables when other processes can inspect your environment.
+Pass links, passphrases and manage tokens on stdin, in files, through the `NYLZO_*` variables below or at a hidden prompt. Other processes and your shell history can read command arguments, so `nylzo` refuses any argument that holds a link with its key.
 
-The CLI requires HTTPS, except for exact localhost and loopback addresses, which bypass proxies and are checked to resolve to loopback. It does not follow redirects. Error messages do not repeat flag values, file paths, server text, or certificate text that could contain secrets. Control characters in errors are escaped.
+Files the CLI writes are new and readable only by your account. It refuses file systems that cannot keep them private, such as FAT, exFAT, network shares, FUSE mounts and virtual machine shared folders. Keep your input files private too (`umask 077`).
+
+The CLI connects only over HTTPS, except to loopback, and follows no redirects.
 
 ## Create a message
 
-Use a private directory and synthetic data while experimenting. Read real secrets from a private input file; avoid typing them into a recorded terminal.
-
 ```sh
-nylzo create --server https://nylzo.example --ttl 1h \
-  --manage-token-file management.txt < message.txt > link.txt
+nylzo create --server https://nylzo.example --ttl 1h --opens 2 \
+  --manage-token-file manage.txt < message.txt > link.txt
 ```
 
-Create input/output files inside a directory accessible only to you, and use a restrictive umask such as `umask 077`. `--ttl` sets how long the link stays valid, up to 7 days, and `--opens` how many times it can be opened, 1 by default up to the instance's limit. `create` prints only the link. It reads text from stdin (one hidden line when stdin is a terminal) and takes an attachment through `--from-file`. `NYLZO_SERVER` can select the instance instead of `--server`.
+`create` reads up to 100 KiB of UTF-8 text from stdin, or one hidden line when stdin is a terminal. It prints the link on stdout and its expiry time on stderr.
 
-`--compress` gzips the attachment on your device before encryption. The CLI keeps the compressed form only when it at least halves the padded size, and sends the file unchanged otherwise. The padded size of a compressed file still says something about its content, so do not compress a file that mixes a secret with bytes someone else can choose. See the [protocol](https://github.com/misaon/nylzo/wiki/Protocol#32-compressed-attachments).
+- `--server URL` names the instance; `NYLZO_SERVER` works too.
+- `--ttl DURATION` sets how long the link works, such as `30m` or `24h`, from 1 minute to the instance's maximum; the instance sets the default.
+- `--opens N` sets how many times the message can be opened, 1 by default, up to the instance's maximum.
+- `--from-file FILE` sends this file, up to 5 MiB, instead of text.
+- `--compress` gzips the attachment when that at least halves its stored size.
+- `--generate-passphrase-file FILE` generates a passphrase into a new private file without printing it.
+- `--passphrase-language LANGUAGE` writes the generated passphrase in words of `en`, `cs`, `de`, `es`, `fr`, `id`, `it`, `ja`, `pl`, `pt-BR`, `sk` or `zh-Hans`, `en` by default; `NYLZO_PASSPHRASE_LANGUAGE` works too.
+- `--passphrase-file FILE` uses the first line of the file as the passphrase; `NYLZO_PASSPHRASE_FILE` works too.
+- `--ask-passphrase` asks for the passphrase twice without echo.
+- `--manage-token-file FILE` writes the manage token to a new private file, and `--print-manage-token` prints it after the link.
 
-Passphrase options:
+A passphrase you choose needs at least 15 characters and must pass the checks in [protocol section 2](https://github.com/misaon/nylzo/wiki/Protocol#2-key-derivation-client); the CLI warns below 16 characters or 4 words. A generated one is five random words from a list of 2048, 55 bits; in Chinese it is six words, 66 bits.
 
-- `--generate-passphrase-file FILE` creates a strong passphrase in a new mode-0600 file and does not print it.
-- `--passphrase-file FILE` or `NYLZO_PASSPHRASE_FILE` reads the first line of an existing file.
-- `--ask-passphrase` prompts twice without echo.
+The manage token has two lines: the message address without the key, then the token. Whoever holds it can check the status and cancel the message.
 
-A passphrase you choose needs at least 15 characters and must pass the checks of [protocol section 2](https://github.com/misaon/nylzo/wiki/Protocol#2-key-derivation-client); a generated one always does. Passphrase key derivation uses scrypt with `N = 2^18`. The manage token is written only when requested with `--manage-token-file` (a new mode-0600 file) or `--print-manage-token`. It has two lines: the link, then the manage token. Keep both private.
+With `--compress`, the stored size shows roughly how well the file compresses. Do not compress a file that mixes a secret with bytes someone else chose ([protocol section 3.2](https://github.com/misaon/nylzo/wiki/Protocol#32-compressed-attachments)).
 
-## Read, inspect, cancel, or delete
+## Read a message
 
 ```sh
 nylzo read --link-file link.txt --out received
-nylzo status --manage-token-file management.txt
-nylzo cancel --manage-token-file management.txt
-nylzo burn < link.txt
 ```
 
-`read` and `burn` accept the link through stdin, `--link-file`, or `NYLZO_LINK`. Using the environment variable produces a notice on stderr. Links using a newer protocol version prompt an upgrade; links using the retired passphrase profile (`kdf_id` 2) prompt a replacement link from the sender. A link from Nylzo 0.1 or 0.2 (`/m/{id}#1.…`) reports that the instance upgrade to protocol version 2 deleted its message.
+`read` takes the link from `--link-file`, `NYLZO_LINK`, stdin or a hidden prompt. It asks for a passphrase when needed, or reads it from `--passphrase-file` or `NYLZO_PASSPHRASE_FILE`. It needs a destination:
 
-A CLI from Nylzo 0.1 or 0.2 can neither create nor read messages on an instance that runs protocol version 2: it reports a malformed response from the server, or the server answers `client_outdated`. Update it to a current release.
+- `--out DIR` creates a new private `nylzo-…` directory inside the existing directory `DIR`, saves `message.txt` and any attachment there and prints their paths. It checks that it can write there before it opens the message.
+- `--stdout` prints the text and writes nothing to disk. It cannot save an attachment, and a link does not show whether one is attached: if one is, the open is spent and the file is lost. Use `--out` when a file may be attached.
 
-`read` requires an explicit destination before making a request:
+On Windows and macOS each saved file gets the mark a browser gives a download, so SmartScreen, Office and Gatekeeper check it when you open it. Under WSL the Linux build marks nothing, even in a Windows folder under `/mnt/c`; run `nylzo.exe` and save to a Windows folder to get the mark. Nylzo cannot scan attachments for malware. To run one you trust, clear the mark with `Unblock-File` on Windows or `xattr -d com.apple.quarantine` on macOS.
 
-- `--stdout` prints text without writing files, so it cannot deliver an attachment. A message does not show whether it holds a file until it is opened: `--stdout` then prints the text, spends the open and reports the file it did not save. Use `--out` when a file may be attached. Control characters are escaped on a terminal; a pipe or file receives the original text.
-- `--out DIRECTORY` creates a new mode-0700 subdirectory before opening the message, writes `message.txt` and any attachment using a sanitized filename with mode 0600, and prints their paths. Name collisions do not consume an open. A failed write may be retried in a second new subdirectory beside the first, never in another location.
+Saved files hold the plaintext. Delete them when you no longer need them; SSDs and backups may still keep copies.
 
-For passphrase-protected messages, `read` prompts without echo or uses `--passphrase-file`. Ctrl-C restores terminal echo before exiting. Interrupted downloads are retried within the same invocation using the lease, without consuming another open.
+Opening the message spends an open. Ctrl-C before that costs nothing. After it, `read` keeps going until the message is saved, and a second Ctrl-C stops it at once and loses that open. A broken download is retried without spending another open.
 
-`status` supports `--json`. It and `cancel` accept the manage token via stdin, `--manage-token-file`, or `NYLZO_MANAGE_TOKEN_FILE`.
+## Check, cancel or delete
 
-Downloaded files contain plaintext. Delete them when no longer needed, while recognizing that SSDs and backups may retain copies. On Windows, POSIX modes 0700 and 0600 do not restrict access: files inherit directory permissions, so choose a private destination. The CLI makes a best effort to clear keys from its own memory, but Go strings, libraries, garbage collection, terminals, and pipes may retain copies.
+```sh
+nylzo status --manage-token-file manage.txt
+nylzo cancel --manage-token-file manage.txt
+nylzo burn --link-file link.txt
+```
 
-## Use the web client without trusting the server
+`status` shows the state, the opens used and the times, as JSON with `--json`. The state `lost` means the server can no longer open the message, for example after a host restart, so send it again. `status` and `cancel` also take the manage token on stdin or from the file that `NYLZO_MANAGE_TOKEN_FILE` names.
 
-`nylzo web` and `nylzo open` run the web client embedded in the binary in your own browser, so the instance sends no code to it. [Verified clients](https://github.com/misaon/nylzo/wiki/Verified-clients) explains the guarantee.
+`burn` deletes the remaining opens using the link, as a recipient can. A message with a passphrase needs the passphrase for that.
+
+## Use the web client from your computer
+
+`nylzo web` writes and `nylzo open` reads messages in your browser with the web client built into `nylzo`, so the instance sends your browser no code:
 
 ```sh
 nylzo web --server https://nylzo.example
 nylzo open --server https://nylzo.example < link.txt
 ```
 
-`web` serves the composer under a new random `http://….localhost` address at a random port for every session and opens it in the default browser; on macOS before 26 it prints the address for Chrome, Edge or Firefox instead, because Safari would ask the network for that name. The links it creates point to the instance. `open` reads a link the way `read` does (stdin, a hidden prompt, `--link-file` or `NYLZO_LINK`), refuses a link of another instance than `--server` or `NYLZO_SERVER`, and opens it through a one-time address that carries no part of the link. It writes that address into a private file and opens the file, so no process argument holds it. `--no-browser` prints the address instead, and so does `open` when no browser has taken the link after ten seconds. At start both read the operator's contact from the instance's transparency document, the one outside address their pages may link. Both commands run until Ctrl-C; `open` stops with an error when no browser takes the link within two minutes and warns when something asks for it a second time.
+[Use the local web client](https://github.com/misaon/nylzo/wiki/Verify-a-release#use-the-local-web-client) explains what this protects and how it works.
 
 ## Verify an instance's web client
 
@@ -89,32 +103,32 @@ nylzo open --server https://nylzo.example < link.txt
 nylzo verify-client --server https://nylzo.example
 ```
 
-This compares the served web client with the client embedded in the binary. It fetches every page and file twice, both without compression and as requested by a browser, and checks content, the static CSP, security headers, the `Connection-Allowlist` with the operator's contact from `/.well-known/nylzo/transparency.json`, and `/.well-known/nylzo/client.json`.
+`verify-client` compares every page, file and security header the instance serves with the web client built into your `nylzo`, which must be of the release the instance runs. It exits with 0 when everything matches, 3 when something differs and 1 when it could not finish. Allow a header that a proxy in front of the instance adds with `--allow-header NAME`; headers that change browser behavior, such as `Set-Cookie` or `Refresh`, cannot be allowed.
 
-It exits with 0 when everything matches, 3 when a page, file, manifest or header differs from the release or the server answers with a redirect or an oversized response, and 1 when the check could not finish. The check compares every page and file even after an unexpected header or a failed request, and exits 1 for those only when nothing differs. A malformed transparency document counts as a difference. For headers added by a proxy or CDN, explicitly allow each with `--allow-header NAME`. Behavior-changing headers such as `Refresh` or `Set-Cookie` always exit 3 and cannot be allowed. The binary and server must run the same version; a binary without an embedded web client cannot perform this check.
+A server can recognize this command and send browsers something else, so a passing check covers only what this run received.
 
-The result applies only to that invocation. A malicious server can recognize the CLI and serve browsers different JavaScript. Run checks regularly and from another network; a successful check does not prove what other visitors receive. The repository's `watch.yml` runs it about every 30 minutes after an operator configures `NYLZO_MONITOR_URL`, using a binary from a signature-verified release.
+## Process protection
 
-## Report abusive content
+Every command that handles a link, passphrase or manage token first protects its process:
 
-```sh
-nylzo report --link-file link.txt --reason-file reason.txt \
-  --contact reporter@example.com --good-faith
-```
+- It writes no core file if it crashes.
+- It refuses to run under a debugger, and other processes of your account cannot attach to it later. On macOS the release binaries also run with the hardened runtime.
+- On Linux it locks its memory against swap when your memlock limit is unlimited, and otherwise warns about each swap area that is not encrypted. Encrypt swap or set `memlock` to unlimited in `/etc/security/limits.conf`; `NYLZO_ALLOW_SWAP=1` hides the warning. macOS encrypts swap itself. On Windows, turn on BitLocker, which also encrypts the page file.
+- It refuses to run while `GODEBUG` contains `http2debug=1` or `http2debug=2`, which would print request signatures.
 
-The report is signed with the message's read key. Links use the same private input channels as `read`. The reason comes from a file so an accidentally included link does not enter the process arguments. The CLI redacts links and long tokens before submission and rejects a sanitized reason longer than 1000 bytes. `--contact` is optional; `--good-faith` declares that the report is accurate and complete to the reporter's good-faith belief. Invalid contact addresses are rejected before a request.
+Root and administrators can still read the memory, and hibernation writes it to disk. On macOS every process of your account can read the environment with `ps eww`, so do not use `NYLZO_LINK` there.
 
-Reports about ended messages are accepted but not stored. When the per-message daily report allowance is exhausted, the CLI reports that no further report was stored and exits with status 1. Report vulnerabilities in Nylzo through [SECURITY.md](https://github.com/misaon/nylzo/wiki/Security-policy), rather than the content-reporting channel.
+## Exit status
 
-## Version and build identity
+`nylzo` exits with 0 on success, 1 on an error, 2 on invalid usage, including a secret in an argument, and 3 when `verify-client` finds a difference. When Ctrl-C or SIGTERM stops a command before it finished, `nylzo` cleans up and then ends by that signal, so a shell sees 130 or 143. On Windows it exits with that number instead.
 
-`nylzo version` and `nylzo --version` print the application version. `nylzo version --json` additionally prints the source commit, source commit date, and modified-source flag. Release builds derive their version from the signed tag; local builds identify development source explicitly. Version output identifies a build but does not authenticate it: verify the release signatures and provenance as described in [versioning and releases](https://github.com/misaon/nylzo/wiki/Releasing).
+## Version
 
-## Agent use and exit codes
+`nylzo version` prints the version; `--json` adds the source commit, its date and whether the source was modified. It does not prove where the build came from; [verify the release](https://github.com/misaon/nylzo/wiki/Verify-a-release) for that.
 
-The [Nylzo agent skill](https://github.com/misaon/nylzo/blob/main/skills/nylzo/SKILL.md) describes using private files outside the repository, keeping secrets and links out of conversations, and delivering decrypted content directly to a program rather than a language model. The skill gives instructions. The CLI, filesystem permissions, and sandbox enforce access rules.
+## AI agents
 
-Exit codes: `0` for success, `1` for an operational error, and `2` for invalid usage, including a secret in an argument. For `serve`, `sweep-once`, `store-check`, `takedown`, `report-key`, and `reports`, see the [operations guide](https://github.com/misaon/nylzo/wiki/Operations).
+The [Nylzo agent skill](https://github.com/misaon/nylzo/blob/main/skills/nylzo/SKILL.md) shows how an agent can use the CLI with private files, without putting links or decrypted content into a conversation.
 
 ---
 
